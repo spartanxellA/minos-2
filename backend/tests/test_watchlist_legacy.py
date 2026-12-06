@@ -59,14 +59,14 @@ def test_covered_by():
 
 def test_loader_creates_and_replaces_lists(database, tmp_path, monkeypatch, capsys):
     url = str(database.engine.url)
-    folder = tmp_path / "listas"
-    folder.mkdir()
+    folder = tmp_path / "listas" / "listas-anteriores"  # una subcarpeta también sirve
+    folder.mkdir(parents=True)
     (folder / "lirusm18112026.csv").write_bytes(USM)
     (folder / "lirofc18112026.csv").write_bytes(b'"X","","","","","","CU","","CUBA","1",""\n')
     monkeypatch.setattr(load, "get_settings", lambda: Settings(database_url=url))
     monkeypatch.setattr(load.db, "Database", lambda _url: database)
 
-    asyncio.run(load.main([str(folder), "--revisar"]))
+    asyncio.run(load.main([str(folder.parent), "--revisar"]))
     assert "2 registros; crearía «US Marshals: más buscados»" in capsys.readouterr().out
 
     asyncio.run(load.main([str(folder)]))
