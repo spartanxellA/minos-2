@@ -10,3 +10,6 @@ __pycache__/
 web/tsconfig.tsbuildinfo
 build/
 backups/
+
+# macOS
+.DS_Store
