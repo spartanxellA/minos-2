@@ -10,9 +10,10 @@ import itertools
 import json
 import re
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Iterable, Iterator
+import zipfile
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 
 from ..domain.screening import EntryKind, WatchlistRecord, ascii_fold
 
@@ -31,6 +32,11 @@ CATEGORY_LABEL = {
 }
 
 Parser = Callable[[bytes, str], Iterable[WatchlistRecord]]
+# Descarga un archivo y devuelve su contenido (ya con los encabezados de la lista y sus reintentos).
+Getter = Callable[[str], Awaitable[bytes]]
+# Descarga de las listas que no vienen en un solo archivo (varias partes o páginas): recibe la dirección configurada
+# y devuelve un solo contenido para el lector.
+Fetcher = Callable[[Getter, str], Awaitable[bytes]]
 
 
 @dataclass(frozen=True)
@@ -47,6 +53,8 @@ class OfficialSource:
     refresh_every: timedelta = timedelta(hours=24)
     # Encabezados extra para la descarga (el Banco Mundial pide una llave pública).
     headers: tuple[tuple[str, str], ...] = ()
+    # Sin fetch se descarga url tal cual.
+    fetch: Fetcher | None = None
 
 
 # --- XML ------------------------------------------------------------------------------------------
@@ -261,6 +269,10 @@ def _cell(row: list[str], i: int | None) -> str:
     return "" if value.startswith("Column") and value[6:].isdigit() else value
 
 
+SAT_INFO_URL = "https://www.sat.gob.mx/minisitio/DatosAbiertos/contribuyentes_publicados.html"
+# Desde 2026 el SAT publica sus listados en este almacenamiento; la dirección vieja (omawww.sat.gob.mx) da error.
+SAT_FILES = "https://wu1agsprosta001.blob.core.windows.net/agsc-publicaciones/Datos_abiertos"
+
 # Situaciones del 69-B que ya no son lista negra: el contribuyente desvirtuó la presunción o ganó en tribunales.
 SAT_CLEARED = ("desvirtuado", "sentencia favorable")
 
@@ -276,8 +288,7 @@ def parse_sat_69b(data: bytes, source: str) -> Iterator[WatchlistRecord]:
             continue
         yield WatchlistRecord(
             source=source, external_id=r, kind=EntryKind.ORGANIZATION if len(r) == 12 else EntryKind.PERSON,
-            name=n, identifiers=[r], status=s or None, programs=["CFF art. 69-B"],
-            url="http://omawww.sat.gob.mx/cifras_sat/Paginas/datos/vinculo.html?page=ListCompleta69B.html",
+            name=n, identifiers=[r], status=s or None, programs=["CFF art. 69-B"], url=SAT_INFO_URL,
         )
 
 
@@ -301,6 +312,274 @@ def parse_worldbank(data: bytes, source: str) -> Iterator[WatchlistRecord]:
             programs=[x for x in [row.get("DEBAR_REASON")] if x],
             listed_on=row.get("DEBAR_FROM_DATE"), status=f"Hasta {row['DEBAR_TO_DATE']}" if row.get("DEBAR_TO_DATE") else None,
             url="https://www.worldbank.org/en/projects-operations/procurement/debarred-firms",
+        )
+
+
+def _still_in_force(until: str, today: date | None = None) -> bool:
+    """Una sanción con fecha de término ya pasada no es lista negra. Sin fecha (o "Ongoing") sigue vigente."""
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", until.strip())
+    return not m or date(*map(int, m.groups())) >= (today or date.today())
+
+
+def _bundle(parts: dict[str, bytes]) -> bytes:
+    """Junta varios archivos descargados en un zip: la huella cubre todos y el lector recibe un solo contenido."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in parts.items():
+            # Fecha fija: el mismo contenido da el mismo zip y la misma huella, y no se reprocesa sin cambios.
+            z.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), data)
+    return out.getvalue()
+
+
+def _unbundle(data: bytes) -> Iterator[tuple[str, bytes]]:
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("Se esperaba el paquete con las partes de la lista.") from None
+    for name in z.namelist():
+        yield name, z.read(name)
+
+
+# Lista consolidada del gobierno de EE. UU. (trade.gov). Las listas del Tesoro (SDN y no SDN) ya llegan completas
+# desde OFAC: aquí se toman solo las de Comercio (BIS) y Estado (DDTC, no proliferación).
+CSL_SKIP = "treasury department"
+
+
+def parse_csl(data: bytes, source: str, today: date | None = None) -> Iterator[WatchlistRecord]:
+    """Consolidated Screening List de trade.gov (CSV): Entity List, Denied Persons, Unverified, Military End User,
+    ITAR Debarred y sanciones de no proliferación. Se omiten las órdenes vencidas."""
+    keys, rows = _rows_after_header(decode_text(data), lambda k: "source" in k and "name" in k)
+    col = {k: _col(keys, k, exact=True) for k in (
+        "id", "source", "type", "name", "programs", "alt names", "dates of birth", "nationalities", "citizenships",
+        "ids", "start date", "end date", "federal register notice", "source list url", "addresses", "remarks")}
+    for row in rows:
+        get = lambda f: _cell(row, col[f])  # noqa: E731
+        name, origin = get("name"), get("source")
+        if not name or not origin or CSL_SKIP in origin.lower() or not _still_in_force(get("end date"), today):
+            continue
+        births = [x.strip() for x in get("dates of birth").split(";") if x.strip()]
+        kind = EntryKind.PERSON if births or get("type").lower() == "individual" else (
+            EntryKind.ORGANIZATION if get("type").lower() == "entity" else EntryKind.OTHER)
+        list_name = origin.split(" - ")[0]
+        yield WatchlistRecord(
+            source=source, external_id=get("id") or hashlib.sha1(f"{origin}|{name}".encode()).hexdigest(),
+            kind=kind, name=name, aliases=[a.strip() for a in get("alt names").split(";") if a.strip()],
+            birth_dates=births,
+            nationalities=list(dict.fromkeys(x.strip() for x in f"{get('nationalities')};{get('citizenships')}"
+                                             .split(";") if x.strip())),
+            identifiers=[x.strip() for x in get("ids").split(";") if x.strip()][:20],
+            programs=[x for x in [list_name, get("programs")] if x], listed_on=get("start date") or None,
+            status=f"Hasta {get('end date')}" if get("end date") else None,
+            url=get("source list url") or "https://www.trade.gov/consolidated-screening-list",
+            notes="; ".join(x for x in (get("federal register notice"), get("addresses"), get("remarks")) if x) or None,
+        )
+
+
+# Supuestos del artículo 69 del CFF que se descargan (los condonados y reducciones no son lista negra).
+SAT_69_PARTS = ("Firmes", "Exigibles", "No_localizados", "Cancelados", "Sentencias")
+
+
+async def fetch_sat_69(get: Getter, url: str) -> bytes:
+    base = url.rstrip("/")
+    return _bundle({f"{p}.csv": await get(f"{base}/{p}.csv") for p in SAT_69_PARTS})
+
+
+def parse_sat_69(data: bytes, source: str) -> Iterator[WatchlistRecord]:
+    """Contribuyentes incumplidos del artículo 69 del CFF: créditos firmes y exigibles, no localizados, créditos
+    cancelados y sentencias. Un RFC que aparece en varios supuestos queda una vez con todos ellos."""
+    found: dict[str, dict] = {}
+    for _, part in _unbundle(data):
+        keys, rows = _rows_after_header(decode_text(part), lambda k: "rfc" in k and any("razon social" in x for x in k))
+        rfc, name, case = _col(keys, "rfc", exact=True), _col(keys, "razon social"), _col(keys, "supuesto")
+        first = _col(keys, "fecha de primera publicacion", "fechas de primera publicacion", "fecha de publicacion")
+        state = _col(keys, "entidad federativa")
+        for row in rows:
+            r, n = _cell(row, rfc).upper(), _cell(row, name)
+            if not r or not n:
+                continue
+            item = found.setdefault(r, {"name": n, "cases": [], "first": _cell(row, first), "state": _cell(row, state)})
+            c = _cell(row, case).capitalize()
+            if c and c not in item["cases"]:
+                item["cases"].append(c)
+    for r, item in found.items():
+        yield WatchlistRecord(
+            source=source, external_id=r, kind=EntryKind.ORGANIZATION if len(r) == 12 else EntryKind.PERSON,
+            name=item["name"], identifiers=[r], programs=["CFF art. 69"], status=", ".join(item["cases"])[:64] or None,
+            listed_on=item["first"] or None, notes=item["state"] or None, url=SAT_INFO_URL,
+        )
+
+
+def parse_iadb(data: bytes, source: str, today: date | None = None) -> Iterator[WatchlistRecord]:
+    """Empresas e individuos sancionados por el BID, con las inhabilitaciones cruzadas de otros bancos de desarrollo
+    (Banco Mundial, BAsD, BERD, BAfD). Se omiten las sanciones ya terminadas."""
+    keys, rows = _rows_after_header(decode_text(data), lambda k: "title" in k and "entity" in k)
+    col = {k: _col(keys, k, exact=True) for k in (
+        "title", "entity", "nationality", "country", "from", "to", "prohibited practice", "source")}
+    for row in rows:
+        get = lambda f: _cell(row, col[f])  # noqa: E731
+        name, until = get("title"), get("to")
+        if not name or not _still_in_force(until, today):
+            continue
+        since = get("from")[:10]
+        entity = get("entity").lower()
+        yield WatchlistRecord(
+            # El _id del portal cambia cuando se recarga la tabla: la llave sale de los datos de la sanción.
+            source=source, external_id=hashlib.sha1(f"{name}|{entity}|{since}|{get('source')}".encode()).hexdigest(),
+            kind=EntryKind.PERSON if entity == "individual" else EntryKind.ORGANIZATION if entity == "firm"
+            else EntryKind.OTHER,
+            name=name, nationalities=list(dict.fromkeys(x for x in (get("nationality"), get("country")) if x)),
+            programs=[x for x in (get("source"), get("prohibited practice")) if x], listed_on=since or None,
+            status="Vigente" if not until or until.lower() == "ongoing" else f"Hasta {until[:10]}",
+            url="https://www.iadb.org/en/who-we-are/transparency/sanctions-system/sanctioned-firms-and-individuals",
+        )
+
+
+FBI_PAGE = 50
+# Carteles de personas buscadas (no los de desaparecidos, víctimas o solicitudes de información).
+FBI_POSTERS = {"default", "ten", "terrorist", "fraudster", "crimes-against-children"}
+FBI_NOT_WANTED = ("missing", "unidentified", "seeking information", "vicap", "kidnapping", "victim")
+FBI_UNNAMED = re.compile(r"\b(unknown|unidentified|john doe|jane doe|subjects?|suspects?)\b", re.IGNORECASE)
+FBI_CLOSED = ("captured", "located", "recovered", "surrendered", "deceased")
+
+
+async def fetch_fbi(get: Getter, url: str) -> bytes:
+    """La API del FBI entrega 50 carteles por página: se recorren todas y se devuelven juntas."""
+    items: list = []
+    sep = "&" if "?" in url else "?"
+    for page in itertools.count(1):
+        payload = json.loads(await get(f"{url}{sep}pageSize={FBI_PAGE}&page={page}"))
+        batch = payload.get("items") or []
+        items += batch
+        if not batch or len(items) >= int(payload.get("total") or 0) or page >= 200:
+            break
+    return json.dumps(items, ensure_ascii=False).encode()
+
+
+def parse_fbi(data: bytes, source: str) -> Iterator[WatchlistRecord]:
+    """Personas buscadas por el FBI (api.fbi.gov/wanted). Se omiten carteles sin nombre y los ya cerrados."""
+    try:
+        items = json.loads(data)
+        if isinstance(items, dict):
+            items = items["items"]
+    except (ValueError, KeyError, TypeError):
+        raise ValueError("Formato inesperado en la respuesta del FBI.") from None
+    for i in items:
+        title = " ".join(str(i.get("title") or "").split(" - ")[0].split())
+        subjects = [str(s) for s in i.get("subjects") or []]
+        if (not title or not i.get("uid") or i.get("person_classification") != "Main"
+                or i.get("poster_classification") not in FBI_POSTERS or FBI_UNNAMED.search(title)
+                or any(b in s.lower() for s in subjects for b in FBI_NOT_WANTED)
+                or str(i.get("status") or "").lower() in FBI_CLOSED):
+            continue
+        aliases = []
+        for a in i.get("aliases") or []:
+            for x in str(a).split(","):
+                x = x.strip()
+                # Los apodos entre comillas ("Mano") solos generan muchos falsos positivos.
+                if len(x) > 3 and not x.startswith(('"', "“")) and x.lower() != title.lower():
+                    aliases.append(x)
+        yield WatchlistRecord(
+            source=source, external_id=str(i["uid"]), kind=EntryKind.PERSON, name=title, aliases=aliases,
+            birth_dates=[str(d) for d in i.get("dates_of_birth_used") or []],
+            nationalities=[i["nationality"]] if i.get("nationality") else [],
+            programs=subjects or ["FBI Most Wanted"], listed_on=(i.get("publication") or "")[:10] or None,
+            url=i.get("url") or "https://www.fbi.gov/wanted",
+            notes=" ".join(re.sub(r"<[^>]+>", " ", i.get("caution") or "").split())[:2000] or None,
+        )
+
+
+def xlsx_rows(data: bytes) -> Iterator[list[str]]:
+    """Filas de la primera hoja de un .xlsx, sin dependencias: el archivo es un zip con XML."""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("El archivo no es un Excel (.xlsx).") from None
+    tag = lambda el: el.tag.split("}", 1)[-1]  # noqa: E731
+    text = lambda el: "".join(t.text or "" for t in el.iter() if tag(t) == "t")  # noqa: E731
+    shared = [text(si) for si in ET.fromstring(z.read("xl/sharedStrings.xml"))] \
+        if "xl/sharedStrings.xml" in z.namelist() else []
+    sheets = sorted((n for n in z.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
+                    key=lambda n: int(re.search(r"(\d+)\.xml$", n).group(1)))
+    if not sheets:
+        raise ValueError("El Excel no trae hojas.")
+    for _, row in ET.iterparse(io.BytesIO(z.read(sheets[0]))):
+        if tag(row) != "row":
+            continue
+        cells: dict[int, str] = {}
+        for c in row:
+            ref = re.match(r"[A-Z]+", c.get("r", "")) or None
+            index = 0
+            for ch in ref.group() if ref else "":
+                index = index * 26 + ord(ch) - 64
+            index = index - 1 if ref else len(cells)
+            value = next((x.text or "" for x in c if tag(x) == "v"), None)
+            if value is None:
+                value = next((text(x) for x in c if tag(x) == "is"), "")
+            if c.get("t") == "s" and value:
+                value = shared[int(value)]
+            cells[index] = value
+        row.clear()
+        yield [cells.get(i, "") for i in range(max(cells) + 1)] if cells else []
+
+
+def _excel_date(value: str) -> str:
+    """Excel guarda algunas fechas como número de días desde 1899-12-30."""
+    if re.fullmatch(r"\d{5}(\.0+)?", value):
+        return (date(1899, 12, 30) + timedelta(days=int(float(value)))).isoformat()
+    return value
+
+
+def parse_dfat(data: bytes, source: str) -> Iterator[WatchlistRecord]:
+    """Lista consolidada de sanciones de Australia (DFAT). Cada persona o entidad trae una fila por nombre: la
+    referencia "12" es el nombre principal y "12a", "12b"… sus alias. Se omiten los alias débiles y los buques."""
+    rows = xlsx_rows(data)
+    keys = None
+    for row in rows:
+        k = [_header_key(c) for c in row]
+        if "reference" in k and any(x.startswith("name of individual") for x in k):
+            keys = k
+            break
+    if keys is None:
+        raise ValueError("No se encontró la fila de encabezados de la lista de Australia.")
+    col = {k: _col(keys, k) for k in (
+        "reference", "name of individual or entity", "type", "name type", "alias strength", "date of birth",
+        "citizenship", "committees", "listing information", "additional information")}
+    found: dict[str, dict] = {}
+    for row in rows:
+        get = lambda f: _cell(row, col[f])  # noqa: E731
+        ref, name, kind = get("reference"), get("name of individual or entity"), get("type").lower()
+        if not ref or not name or kind == "vessel":
+            continue
+        base = re.sub(r"[a-z]+$", "", ref.strip(), flags=re.IGNORECASE)
+        item = found.get(base)
+        if item is None:
+            item = found[base] = {"name": None, "aliases": [], "kind": kind, "births": [], "citizenship": [],
+                                  "programs": [], "listed": get("listing information"),
+                                  "notes": get("additional information")}
+        primary = get("name type").lower().startswith("primary") or ref.strip() == base
+        if primary and item["name"] is None:
+            item["name"] = name
+        elif get("alias strength").lower() != "weak" and name not in item["aliases"]:
+            item["aliases"].append(name)
+        for field, cell in (("births", "date of birth"), ("citizenship", "citizenship")):
+            for x in get(cell).split(","):
+                x = _excel_date(x.strip()) if field == "births" else x.strip()
+                if x and x not in item[field]:
+                    item[field].append(x)
+        if get("committees") and get("committees") not in item["programs"]:
+            item["programs"].append(get("committees"))
+    for base, item in found.items():
+        name = item["name"] or (item["aliases"].pop(0) if item["aliases"] else None)
+        if not name:
+            continue
+        yield WatchlistRecord(
+            source=source, external_id=base,
+            kind=EntryKind.PERSON if item["kind"] == "individual" else EntryKind.ORGANIZATION if item["kind"] == "entity"
+            else EntryKind.OTHER,
+            name=name, aliases=[a for a in item["aliases"] if a != name], birth_dates=item["births"][:10],
+            nationalities=item["citizenship"], programs=item["programs"],
+            notes=item["listed"] or item["notes"] or None,
+            url="https://www.dfat.gov.au/international-relations/security/sanctions/consolidated-list",
         )
 
 
@@ -490,9 +769,14 @@ OFFICIAL_SOURCES: dict[str, OfficialSource] = {s.slug: s for s in [
     ),
     OfficialSource(
         "sat-69b", "SAT: artículo 69-B (EFOS presuntos y definitivos)", "Servicio de Administración Tributaria",
-        Category.TAX, "http://omawww.sat.gob.mx/cifras_sat/Documents/Listado_Completo_69-B.csv",
-        "http://omawww.sat.gob.mx/cifras_sat/Paginas/datos/vinculo.html?page=ListCompleta69B.html",
+        Category.TAX, f"{SAT_FILES}/Documents_AGAFF/Listado_completo_69-B.csv", SAT_INFO_URL,
         "Información pública del SAT (art. 69-B del CFF).", parse_sat_69b,
+    ),
+    OfficialSource(
+        "sat-69", "SAT: artículo 69 (contribuyentes incumplidos)", "Servicio de Administración Tributaria",
+        # Carpeta con los listados por supuesto: créditos firmes y exigibles, no localizados, cancelados y sentencias.
+        Category.TAX, f"{SAT_FILES}/Documents_AGR", SAT_INFO_URL,
+        "Información pública del SAT (art. 69 del CFF).", parse_sat_69, fetch=fetch_sat_69,
     ),
     OfficialSource(
         "worldbank", "Banco Mundial: empresas e individuos inhabilitados", "Grupo Banco Mundial",
@@ -501,5 +785,28 @@ OFFICIAL_SOURCES: dict[str, OfficialSource] = {s.slug: s for s in [
         "Información pública del Banco Mundial; citar la fuente.", parse_worldbank,
         # Solo se descarga si se configura MINOS_WATCHLISTS__WORLDBANK_API_KEY.
         headers=(("apikey", "{worldbank_api_key}"),),
+    ),
+    OfficialSource(
+        "us-csl", "EE. UU.: lista consolidada de Comercio y Estado (BIS, DDTC, no proliferación)",
+        "International Trade Administration (trade.gov)", Category.SANCTIONS,
+        "https://data.trade.gov/downloadable_consolidated_screening_list/v1/consolidated.csv",
+        "https://www.trade.gov/consolidated-screening-list", "Dominio público (gobierno de EE. UU.).", parse_csl,
+    ),
+    OfficialSource(
+        "iadb", "BID: empresas e individuos sancionados", "Banco Interamericano de Desarrollo", Category.DEBARMENT,
+        "https://data.iadb.org/datastore/dump/cd0bd9ac-18c6-44bc-8592-9be468c2efd9",
+        "https://www.iadb.org/en/who-we-are/transparency/sanctions-system/sanctioned-firms-and-individuals",
+        "Datos abiertos del BID; citar la fuente.", parse_iadb,
+    ),
+    OfficialSource(
+        "fbi-wanted", "FBI: personas más buscadas", "Federal Bureau of Investigation", Category.OTHER,
+        "https://api.fbi.gov/wanted/v1/list", "https://www.fbi.gov/wanted",
+        "Dominio público (gobierno de EE. UU.).", parse_fbi, fetch=fetch_fbi,
+    ),
+    OfficialSource(
+        "au-dfat", "Australia: lista consolidada de sanciones (DFAT)", "Department of Foreign Affairs and Trade",
+        Category.SANCTIONS, "https://www.dfat.gov.au/sites/default/files/Australian_Sanctions_Consolidated_List.xlsx",
+        "https://www.dfat.gov.au/international-relations/security/sanctions/consolidated-list",
+        "Información pública del gobierno de Australia; citar la fuente.", parse_dfat,
     ),
 ]}

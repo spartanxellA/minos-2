@@ -1,5 +1,6 @@
 """Listas negras: lectores de cada formato, descarga y carga, revisión de objetivos, decisiones y efecto en el riesgo."""
 import asyncio
+import json
 from datetime import UTC, datetime
 
 import httpx
@@ -16,7 +17,8 @@ from minos.main import create_app
 from minos.pipeline import RiskEngine
 from minos.watchlists import Screener, WatchlistSync
 from minos.watchlists.sources import (
-    OFFICIAL_SOURCES, parse_custom_csv, parse_eu, parse_ofac, parse_sat_69b, parse_uk, parse_un, parse_worldbank,
+    OFFICIAL_SOURCES, _bundle, fetch_fbi, fetch_sat_69, parse_csl, parse_custom_csv, parse_dfat, parse_eu, parse_fbi,
+    parse_iadb, parse_ofac, parse_sat_69, parse_sat_69b, parse_uk, parse_un, parse_worldbank,
 )
 from test_auth import ADMIN, PASSWORD, app, login, settings  # noqa: F401  (fixtures)
 
@@ -133,6 +135,164 @@ def test_worldbank_reader():
     assert r.name == "ACME CONSTRUCTORA" and r.programs == ["Fraudulent Practice"]
     with pytest.raises(ValueError):
         list(parse_worldbank(b"{}", "worldbank"))
+
+
+CSL_CSV = (
+    "_id,source,entity_number,type,programs,name,title,addresses,federal_register_notice,start_date,end_date,"
+    "standard_order,license_requirement,license_policy,call_sign,vessel_type,gross_tonnage,gross_registered_tonnage,"
+    "vessel_flag,vessel_owner,remarks,source_list_url,alt_names,citizenships,dates_of_birth,nationalities,"
+    "places_of_birth,source_information_url,ids\n"
+    "a1,Entity List (EL) - Bureau of Industry and Security,,,,ACME TRADING LTD,,\"Hong Kong, HK\",85 FR 1,2020-03-16,,,,,,"
+    ",,,,,,https://www.bis.gov/el,ACME HK; ACME Trading,,,,,,\n"
+    "a2,Denied Persons List (DPL) - Bureau of Industry and Security,,,,OLD EXPORTER INC,,,,1992-03-20,2000-10-04,"
+    ",,,,,,,,,,,,,,,,,\n"
+    "a3,Specially Designated Nationals (SDN) - Treasury Department,,Individual,SDNTK,Juan PEREZ,,,,,,,,,,,,,,,,,,,,,,,\n"
+    "a4,ITAR Debarred (DTC) - State Department,,Individual,,John SMITH,,,83 FR 2,,,,,,,,,,,,,,,US,1970-01-01,,,,\n"
+).encode()
+
+SAT_69_FIRMES = ("RFC,RAZON SOCIAL,TIPO PERSONA,SUPUESTO,FECHA DE PRIMERA PUBLICACION,ENTIDAD FEDERATIVA\n"
+                 "AAG090703QT6,APLICA AGUASCALIENTES SA DE CV,M,FIRMES,01/01/2014,CIUDAD DE MEXICO\n").encode("cp1252")
+SAT_69_NO_LOC = ("RFC,RAZÓN SOCIAL,TIPO PERSONA,SUPUESTO,FECHAS DE PRIMERA PUBLICACION,ENTIDAD FEDERATIVA\n"
+                 "AAG090703QT6,APLICA AGUASCALIENTES SA DE CV,M,NO LOCALIZADOS,01/02/2015,CIUDAD DE MEXICO\n"
+                 "AAGL5405077Y7,JOSÉ LUIS ANDRADE GARCÍA,F,NO LOCALIZADOS,01/01/2014,NUEVO LEON\n").encode("cp1252")
+
+IADB_CSV = (
+    "\ufeff_id,Title,Entity,Nationality,Country,From,To,Prohibited Practice,Source,Tipo de sancion del BID,"
+    "IDB Sanction Source,Other Name\n"
+    "1,Constructora Andina SA,Firm,Bolivia, Bolivia,2014-06-25 00:00:00.000000000,Ongoing, Collusion,IDB,Debarment,,\n"
+    "2,Ana Pérez,Individual,Peru, Peru,2020-01-01 00:00:00.000000000,2099-01-01 00:00:00, Fraud,WBG cross debarment,,,\n"
+    "3,Vieja SA,Firm,Peru, Peru,2015-01-01 00:00:00.000000000,2016-01-01 00:00:00, Fraud,IDB,,,\n"
+).encode()
+
+
+def _fbi_item(uid, title, poster="default", person="Main", subjects=("Criminal Enterprise Investigations",), **extra):
+    return {"uid": uid, "title": title, "poster_classification": poster, "person_classification": person,
+            "subjects": list(subjects), "aliases": None, "dates_of_birth_used": None, "nationality": None,
+            "status": "na", "url": f"https://www.fbi.gov/wanted/{uid}", "publication": "2024-09-25T09:00:00",
+            "caution": None, **extra}
+
+
+def _xlsx(rows: list[list[str]]) -> bytes:
+    """Un .xlsx mínimo con cadenas en línea, como el que publica DFAT."""
+    import io
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    def cell(ref, v):
+        return f'<c r="{ref}" t="inlineStr"><is><t>{escape(v)}</t></is></c>' if v else ""
+    body = "".join(f'<row r="{n}">' + "".join(cell(f"{chr(65 + i)}{n}", v) for i, v in enumerate(r)) + "</row>"
+                   for n, r in enumerate(rows, start=1))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/'
+                   f'2006/main"><sheetData>{body}</sheetData></worksheet>')
+    return out.getvalue()
+
+
+def test_csl_reader_keeps_commerce_and_state_lists():
+    acme, smith = list(parse_csl(CSL_CSV, "us-csl"))
+    # El SDN ya llega desde OFAC y la orden vencida de 2000 no cuenta.
+    assert acme.name == "ACME TRADING LTD" and acme.aliases == ["ACME HK", "ACME Trading"]
+    assert acme.programs == ["Entity List (EL)"] and acme.listed_on == "2020-03-16" and acme.url == "https://www.bis.gov/el"
+    assert smith.kind == EntryKind.PERSON and smith.birth_dates == ["1970-01-01"] and smith.nationalities == ["US"]
+
+
+def test_sat_69_reader_merges_cases_per_rfc():
+    data = _bundle({"Firmes.csv": SAT_69_FIRMES, "No_localizados.csv": SAT_69_NO_LOC})
+    company, person = list(parse_sat_69(data, "sat-69"))
+    assert (company.external_id, company.kind, company.status) == (
+        "AAG090703QT6", EntryKind.ORGANIZATION, "Firmes, No localizados")
+    assert person.name == "JOSÉ LUIS ANDRADE GARCÍA" and person.kind == EntryKind.PERSON
+    with pytest.raises(ValueError):
+        list(parse_sat_69(SAT_69_FIRMES, "sat-69"))
+
+
+def test_sat_69_fetch_downloads_every_case():
+    asked = []
+
+    async def get(url):
+        asked.append(url)
+        return SAT_69_FIRMES
+
+    data = run(fetch_sat_69(get, "https://sat.example/AGR/"))
+    assert [u.rsplit("/", 1)[1] for u in asked] == [
+        "Firmes.csv", "Exigibles.csv", "No_localizados.csv", "Cancelados.csv", "Sentencias.csv"]
+    assert data == run(fetch_sat_69(get, "https://sat.example/AGR"))  # misma descarga, misma huella
+    assert len(list(parse_sat_69(data, "sat-69"))) == 1
+
+
+def test_iadb_reader_skips_finished_sanctions():
+    firm, ana = list(parse_iadb(IADB_CSV, "iadb"))
+    assert firm.kind == EntryKind.ORGANIZATION and firm.status == "Vigente" and firm.programs == ["IDB", "Collusion"]
+    assert ana.kind == EntryKind.PERSON and ana.status == "Hasta 2099-01-01" and ana.listed_on == "2020-01-01"
+    # La llave no depende del _id del portal, que cambia al recargar la tabla.
+    assert firm.external_id == next(parse_iadb(IADB_CSV.replace(b"\n1,", b"\n99,"), "iadb")).external_id
+
+
+def test_fbi_reader_keeps_named_fugitives():
+    items = [
+        _fbi_item("1", "JASON DEREK BROWN", aliases=['"Jay"', "Jason D. Brown, Derek Brown"],
+                  dates_of_birth_used=["July 1, 1969"], nationality="American", caution="<p>Armed</p>"),
+        _fbi_item("2", "UNKNOWN SUSPECT 3 - PUERTO RICO"),
+        _fbi_item("3", "MARIA LOPEZ", poster="missing", subjects=["ViCAP Missing Persons"]),
+        _fbi_item("4", "PEDRO RUIZ", person="Victim"),
+        _fbi_item("5", "MANJIT SINGH BEDI", poster="fraudster", status="captured"),
+    ]
+    [brown] = list(parse_fbi(json.dumps(items).encode(), "fbi-wanted"))
+    assert brown.aliases == ["Jason D. Brown", "Derek Brown"] and brown.birth_dates == ["July 1, 1969"]
+    assert brown.listed_on == "2024-09-25" and brown.notes == "Armed"
+
+
+def test_fbi_fetch_walks_every_page():
+    pages = {1: [_fbi_item(str(i), f"PERSON {i}") for i in range(50)], 2: [_fbi_item("x", "LAST ONE")]}
+    asked = []
+
+    async def get(url):
+        asked.append(url)
+        page = int(url.rsplit("page=", 1)[1])
+        return json.dumps({"total": 51, "items": pages.get(page, [])}).encode()
+
+    data = run(fetch_fbi(get, "https://api.fbi.gov/wanted/v1/list"))
+    assert len(json.loads(data)) == 51 and len(asked) == 2 and "pageSize=50&page=1" in asked[0]
+
+
+def test_dfat_reader_groups_aliases_by_reference():
+    header = ["Reference", "Name of Individual or Entity", "Type", "Name Type", "Alias Strength", "Date of Birth",
+              "Place of Birth", "Citizenship", "Address", "Additional Information", "Listing Information",
+              "IMO Number", "Committees"]
+    data = _xlsx([header,
+                  ["3", "Abdul Kabir Mohammad Jan", "Individual", "Primary Name", "", "Approximately 1963, 29240", "",
+                   "Afghanistan", "", "", "Listed on 25 Jan. 2001", "", "1988 (Taliban)"],
+                  ["3a", "A. Kabir", "Individual", "Alias", "Strong", "", "", "", "", "", "", "", "1988 (Taliban)"],
+                  ["3b", "Kabir", "Individual", "Alias", "Weak", "", "", "", "", "", "", "", ""],
+                  ["7", "Ocean Star", "Vessel", "Primary Name", "", "", "", "", "", "", "", "9000001", "DPRK"],
+                  ["8", "Acme Shipping", "Entity", "Primary Name", "", "", "", "", "", "", "", "", "Russia"]])
+    kabir, acme = list(parse_dfat(data, "au-dfat"))
+    assert kabir.external_id == "3" and kabir.aliases == ["A. Kabir"]  # el alias débil no se usa
+    assert kabir.birth_dates == ["Approximately 1963", "1980-01-20"] and kabir.programs == ["1988 (Taliban)"]
+    assert kabir.notes == "Listed on 25 Jan. 2001" and acme.kind == EntryKind.ORGANIZATION
+    with pytest.raises(ValueError):
+        list(parse_dfat(b"no es excel", "au-dfat"))
+
+
+def test_sync_uses_the_source_fetcher(database):
+    asked = []
+
+    def handler(request: httpx.Request):
+        asked.append(str(request.url))
+        return httpx.Response(200, content=SAT_69_FIRMES)
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            sync = WatchlistSync(database, MemoryBus(), http, WatchlistSettings(
+                sources=["sat-69"], urls={"sat-69": "https://espejo.example/agr"}))
+            await sync.refresh(OFFICIAL_SOURCES["sat-69"])
+        async with database.session() as s:
+            return await s.get(db.WatchlistSource, "sat-69")
+
+    row = run(scenario())
+    assert len(asked) == 5 and all(u.startswith("https://espejo.example/agr/") for u in asked)
+    assert row.entry_count == 1 and row.last_error is None
 
 
 def test_custom_csv_reader_joins_name_parts():

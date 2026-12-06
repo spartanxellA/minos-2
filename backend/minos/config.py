@@ -186,9 +186,11 @@ class WatchlistSettings(BaseModel):
     # Descarga de las listas oficiales y revisión de los objetivos contra ellas (en el proceso de workers).
     enabled: bool = True
     # Listas oficiales activas (ver minos.watchlists.sources): ofac-sdn, ofac-cons, un-sc, eu-fsf, uk-fcdo, sat-69b,
-    # worldbank. Las listas propias (PEP, UIF…) se suben desde el tablero y no dependen de esto.
+    # sat-69, worldbank, us-csl, iadb, fbi-wanted, au-dfat. Las listas propias (PEP, UIF…) se suben desde el tablero
+    # y no dependen de esto.
     sources: list[str] = Field(default_factory=lambda: [
-        "ofac-sdn", "ofac-cons", "un-sc", "eu-fsf", "uk-fcdo", "sat-69b", "worldbank",
+        "ofac-sdn", "ofac-cons", "un-sc", "eu-fsf", "uk-fcdo", "sat-69b", "sat-69", "worldbank", "us-csl", "iadb",
+        "fbi-wanted", "au-dfat",
     ])
     # Para cambiar la dirección de descarga de una lista: {"uk-fcdo": "https://…"}.
     urls: dict[str, str] = Field(default_factory=dict)

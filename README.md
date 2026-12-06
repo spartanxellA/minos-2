@@ -228,8 +228,13 @@ Cada objetivo (persona, empresa, institución o área de gobierno) se revisa con
 | ONU, lista consolidada del Consejo de Seguridad | Sanciones | diaria | Pública, citar la fuente |
 | UE, sanciones financieras consolidadas | Sanciones | diaria | Reutilización citando la fuente |
 | Reino Unido, UK Sanctions List (FCDO) | Sanciones | diaria | Open Government Licence |
+| EE. UU., lista consolidada de trade.gov: BIS (Entity, Denied Persons, Unverified, Military End User), DDTC (ITAR Debarred) y no proliferación del Depto. de Estado | Sanciones | diaria | Dominio público |
+| Australia, lista consolidada de sanciones (DFAT) | Sanciones | diaria | Pública, citar la fuente |
 | SAT, artículo 69-B (presuntos y definitivos; se omiten desvirtuados) | Fiscal | diaria | Pública |
+| SAT, artículo 69 (créditos firmes y exigibles, no localizados, cancelados, sentencias) | Fiscal | diaria | Pública |
 | Banco Mundial, inhabilitados (solo con `WORLDBANK_API_KEY`) | Inhabilitación | diaria | Pública, citar la fuente |
+| BID, sancionados (incluye inhabilitaciones cruzadas de otros bancos; se omiten las ya terminadas) | Inhabilitación | diaria | Datos abiertos, citar la fuente |
+| FBI, personas más buscadas (sin desaparecidos, víctimas ni carteles sin nombre) | Otra | diaria | Dominio público |
 | Listas propias: PEP, UIF (solo sujetos obligados), SESNA… | La que se elija | al subirla | La del dueño del archivo |
 
 - El worker descarga cada lista (`minos.watchlists.sync`); si el archivo no cambió no se procesa, y si una descarga
