@@ -129,7 +129,11 @@ async def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--revisar", action="store_true", help="solo lee los archivos; no cambia nada")
     args = parser.parse_args(argv)
 
-    paths = [f for p in args.paths for f in (sorted(p.iterdir()) if p.is_dir() else [p]) if f.is_file()]
+    # También en subcarpetas: "scp -r carpeta servidor:/root/listas" deja los archivos en /root/listas/carpeta si
+    # /root/listas ya existía.
+    paths = [f for p in args.paths for f in (sorted(p.rglob("*")) if p.is_dir() else [p]) if f.is_file()]
+    if not paths:
+        sys.exit(f"No hay archivos en {', '.join(map(str, args.paths))}; revisa la carpeta montada con -v.")
     files = pick_files(paths)
     unknown = [p.name for p in paths if not legacy_code(p.name)]
     if unknown:
