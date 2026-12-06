@@ -249,7 +249,9 @@ def evaluate_alerts(
 # Una sanción confirmada (OFAC, ONU, UE, Reino Unido) deja el índice en riesgo alto sin importar lo que digan las redes.
 SANCTIONS_FLOOR = 85
 # Puntos que suma una coincidencia confirmada de cada tipo de lista. Ser PEP no es negativo, solo expone más.
-WATCHLIST_POINTS = {"sanctions": 20, "tax": 20, "debarment": 20, "other": 20, "pep": 10}
+WATCHLIST_POINTS = {"sanctions": 20, "tax": 20, "debarment": 20, "other": 20, "pep": 10,
+                    # Notarios, corredores públicos y donatarias: actividad vulnerable, no señal negativa.
+                    "vulnerable": 5}
 # Pesan la mitad: situaciones que aún no son definitivas (SAT 69-B "Presunto") y PEP que ya no ocupan el cargo
 # ("Inactivo"). Se compara el inicio del estatus, en minúsculas.
 TENTATIVE_STATUS = ("presunto", "inactiv", "inactive", "former", "ex ")

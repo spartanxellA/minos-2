@@ -253,6 +253,12 @@ Cada objetivo (persona, empresa, institución o área de gobierno) se revisa con
   nacimiento | país | estatus (1 activo, 0 inactivo). Si una fila trae la fecha en la columna del RFC y el RFC en la de
   la fecha (pasa en unas 19 mil filas del archivo nacional), se acomodan solos. En una lista PEP los registros sin tipo
   se toman como personas.
+- Archivos de la versión anterior de minOS (`lirXXXddmmaaaa.csv`: sin encabezado, todo entre comillas, una fila por
+  alias): el acrónimo del nombre del archivo dice qué columnas trae (layout de "Listas Negras Totales", en
+  `LEGACY_LAYOUTS`) y las filas seguidas de la misma persona se juntan con sus alias. Se pueden subir desde el panel o
+  cargar todos juntos desde el servidor; se saltan los que minOS ya descarga de la fuente oficial (`--todas` los carga
+  igual, `--revisar` solo muestra qué haría):
+  `minos run --rm -v /root/listas:/listas migrate python -m minos.watchlists.load /listas`.
 - Dos formas de subir una lista propia: **lista completa** (una lista con el mismo nombre se reemplaza y quien no viene
   en el archivo sale) o **actualización** (`mode=update`: archivo solo con altas y cambios, en el mismo formato; agrega
   y actualiza sin borrar a nadie; quien deja el cargo llega con estatus 0 y pasa a "Inactivo").
@@ -263,7 +269,7 @@ Cada objetivo (persona, empresa, institución o área de gobierno) se revisa con
 - Cada carga queda en `watchlist_uploads` (altas, cambios de estatus, otros cambios, sin cambio, retirados) y cada
   cambio de un registro en `watchlist_changes` con su fecha: el tablero muestra el historial de cargas de cada lista
   (con el detalle en CSV) y el historial de cada persona en la ficha de la coincidencia. Si cambia el estatus de una
-  coincidencia confirmada, se recalcula el índice (un PEP inactivo pesa la mitad) y queda una alerta.
+  coincidencia confirmada, se recalcula el índice (una coincidencia confirmada suma 20 puntos; una lista PEP, 10; una de actividad vulnerable —notarios, corredores, donatarias—, 5; un PEP inactivo pesa la mitad) y queda una alerta.
 - Coincidencia (`minos.domain.screening`): nombres sin acentos, títulos ni formas jurídicas, en cualquier orden, con
   tolerancia a errores de ortografía y a un segundo apellido ausente. Dos palabras se parecen si suenan igual (clave
   fonética para el español) o difieren en una letra (de 4 letras en adelante) o dos (de 8 en adelante). "Juan" y "Julián"

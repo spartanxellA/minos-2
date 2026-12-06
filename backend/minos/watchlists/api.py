@@ -138,7 +138,7 @@ async def upload_custom(body: CustomListInput, session: Session, request: Reques
 @watchlist_router.post("/watchlists/custom/file", response_model=CustomListResult, status_code=status.HTTP_201_CREATED)
 async def upload_custom_file(
     session: Session, request: Request, me: Admin, name: Annotated[str, Query(min_length=2, max_length=200)],
-    category: Annotated[Literal["pep", "sanctions", "tax", "debarment", "other"], Query()] = "pep",
+    category: Annotated[Literal["pep", "sanctions", "tax", "debarment", "vulnerable", "other"], Query()] = "pep",
     mode: Annotated[Literal["full", "update"], Query()] = "full",
     file_name: Annotated[str | None, Query(alias="fileName", max_length=255)] = None,
 ):
@@ -164,7 +164,7 @@ async def _save_custom(name: str, category: str, data: bytes, session: AsyncSess
                                 "actualizaciones.")
         # Una actualización conserva el nombre y el tipo de la lista.
         name, category = current.name, current.category
-    records = parse_custom_csv(data, slug)
+    records = parse_custom_csv(data, slug, file_name)
     if category == "pep":
         # Una lista PEP es de personas, aunque el archivo no traiga tipo, RFC ni CURP.
         records = (replace(r, kind=EntryKind.PERSON) if r.kind == EntryKind.OTHER else r for r in records)
