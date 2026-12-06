@@ -342,6 +342,10 @@ class WatchlistSource(Base):
     last_changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     last_error: Mapped[str | None] = mapped_column(Text)
     uploaded_by: Mapped[str | None] = mapped_column(String(254))
+    # Verificación diaria de la fuente (solo listas oficiales): "ok" o "problema", con el detalle de lo que falló.
+    health_status: Mapped[str | None] = mapped_column(String(16))
+    health_detail: Mapped[str | None] = mapped_column(Text)
+    health_checked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class WatchlistEntry(Base):

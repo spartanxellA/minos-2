@@ -27,6 +27,7 @@ function state(w: Watchlist): { label: string; className: string } {
   if (!w.configured) return { label: msg("Sin llave"), className: "muted" };
   if (w.lastError) return { label: msg("Con error"), className: "error" };
   if (!w.entryCount) return { label: msg("Esperando descarga"), className: "muted" };
+  if (w.healthStatus === "problema") return { label: msg("Revisar fuente"), className: "error" };
   return { label: msg("Al día"), className: "ok" };
 }
 
@@ -42,6 +43,7 @@ export function WatchlistsDialog({ canReview, isAdmin, onClose, onChanged }: {
   const [pending, setPending] = useState<ScreeningMatch[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [historySlug, setHistorySlug] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const history = lists?.find((w) => w.slug === historySlug) ?? null;
   const { tApi } = useI18n();
 
@@ -79,6 +81,12 @@ export function WatchlistsDialog({ canReview, isAdmin, onClose, onChanged }: {
                       {w.infoUrl ? <a href={w.infoUrl} target="_blank" rel="noreferrer">{w.name}</a> : w.name}
                       <div className="muted" style={{ fontSize: 11 }}>{w.custom ? `${t("Lista propia")} · ${w.uploadedBy ?? ""}` : tApi(w.license)}</div>
                       {w.lastError && <code>{tApi(w.lastError)}</code>}
+                      {w.healthStatus === "problema" && w.healthDetail && (
+                        <div className="error" style={{ fontSize: 12 }} title={w.healthCheckedAt ? when(w.healthCheckedAt) : undefined}>
+                          {t("Problema en la fuente")}:{" "}
+                          {w.healthDetail.split("\n").filter((p) => !(w.lastError && p.includes(w.lastError))).map(tApi).join(" ")}
+                        </div>
+                      )}
                     </td>
                     <td>{tApi(w.categoryLabel)}</td>
                     <td className={st.className}>{t(st.label)}</td>
@@ -102,6 +110,21 @@ export function WatchlistsDialog({ canReview, isAdmin, onClose, onChanged }: {
           </table></div>
           <p className="muted" style={{ fontSize: 12 }}>
             {t("Las listas oficiales se descargan solas (OFAC cada 6 h, las demás cada día) y cada objetivo se vuelve a revisar cuando una cambia. La lista de la UIF solo puede cargarla un sujeto obligado.")}
+          </p>
+          <p className="muted" style={{ fontSize: 12 }}>
+            {t("Cada día se verifica que la fuente de cada lista oficial responda, entregue un archivo válido y siga actualizándose; si algo falla se avisa por los canales de avisos.")}
+            {(() => {
+              const last = lists.map((w) => w.healthCheckedAt).filter((x): x is string => !!x).sort().pop();
+              return last ? ` ${t("Última verificación: {when}.", { when: when(last) })}` : "";
+            })()}
+            {isAdmin && (
+              <> <button type="button" className="ghost" disabled={checking} onClick={async () => {
+                setChecking(true);
+                await api.checkWatchlistSources().catch((err) => setError((err as Error).message));
+                setChecking(false);
+                load();
+              }}>{checking ? t("Verificando…") : t("Verificar ahora")}</button></>
+            )}
           </p>
           {history && <UploadHistory key={`${history.slug}-${history.lastChangedAt}`} list={history} onClose={() => setHistorySlug(null)} />}
           {isAdmin && <UploadForm lists={lists} onUploaded={load} />}

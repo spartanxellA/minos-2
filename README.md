@@ -238,7 +238,14 @@ Cada objetivo (persona, empresa, institución o área de gobierno) se revisa con
 | Listas propias: PEP, UIF (solo sujetos obligados), SESNA… | La que se elija | al subirla | La del dueño del archivo |
 
 - El worker descarga cada lista (`minos.watchlists.sync`); si el archivo no cambió no se procesa, y si una descarga
-  falla se conserva la versión anterior y el error aparece en el tablero (botón "Listas" → pestaña "Listas").
+  falla se conserva la versión anterior y el error aparece en el tablero (botón "Listas" → pestaña "Listas"). Una
+  descarga que trae menos de la mitad de los registros que había también se rechaza (probable cambio de formato).
+- Verificación diaria de las fuentes (`minos.watchlists.health`): una vez al día se revisa que la dirección de cada
+  lista oficial responda, entregue un archivo con el formato esperado (no una página web, que es lo que pasa cuando la
+  autoridad muda el archivo), que la página pública siga existiendo, que la última descarga haya funcionado y que el
+  archivo haya cambiado en los últimos 60 días (una dirección vieja puede servir un listado congelado). Si algo falla
+  se avisa por correo, webhook o WhatsApp y queda en el panel de listas; un administrador puede correrla al momento
+  con "Verificar ahora" (`POST /api/watchlists/health`).
 - Las listas propias se suben desde el tablero (solo administradores), en CSV o JSON. La única columna obligatoria es
   el nombre (`name`/`nombre`, o `nombre(s)` + apellidos). Se usan también `alias`, `birth_date`, `nationality`, `rfc`,
   `curp`, `id_num`, `list`, `position`, `department`, `program`, `publication_date`, `status` y `location`. También

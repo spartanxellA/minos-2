@@ -17,7 +17,8 @@ from ..audit import _cell
 from ..auth import CurrentUser, Role, current_user, require_role
 from ..domain.screening import EntryKind, ascii_fold
 from .schemas import (
-    ChangeOut, CustomListInput, CustomListResult, MatchOut, ReviewInput, ScreeningOut, UploadOut, WatchlistOut,
+    ChangeOut, CustomListInput, CustomListResult, MatchOut, ReviewInput, ScreeningOut, UploadOut, WatchlistHealthOut,
+    WatchlistOut,
 )
 from .screener import screening_summary
 from .sources import CATEGORY_LABEL, OFFICIAL_SOURCES, parse_custom_csv
@@ -102,11 +103,20 @@ async def list_watchlists(session: Session, request: Request):
     return out
 
 
+@watchlist_router.post("/watchlists/health", response_model=list[WatchlistHealthOut])
+async def check_watchlist_sources(me: Admin, request: Request):
+    """Verifica ahora las fuentes de las listas oficiales (lo mismo que hace el worker una vez al día) sin mandar
+    avisos: el resultado se ve en el panel."""
+    results = await request.app.state.runtime.health.check_all(notify=False)
+    return [WatchlistHealthOut(slug=r.slug, name=r.name, status=r.status, problems=r.problems) for r in results]
+
+
 def _state(r: db.WatchlistSource | None) -> dict:
     if r is None:
         return {}
     return {"entry_count": r.entry_count, "last_checked_at": r.last_checked_at, "last_changed_at": r.last_changed_at,
-            "last_error": r.last_error, "uploaded_by": r.uploaded_by}
+            "last_error": r.last_error, "uploaded_by": r.uploaded_by, "health_status": r.health_status,
+            "health_detail": r.health_detail, "health_checked_at": r.health_checked_at}
 
 
 def custom_slug(name: str) -> str:

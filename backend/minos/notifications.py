@@ -1,7 +1,8 @@
 """Avisos de alertas fuera del tablero: correo, webhook (Slack, Teams o un sistema propio) y WhatsApp.
 
 El motor de riesgo entrega cada alerta nueva al Notifier, que la manda en segundo plano por los canales configurados.
-La API también avisa por ahí de bloqueos por intentos de inicio de sesión (SecurityNotice).
+La API también avisa por ahí de bloqueos por intentos de inicio de sesión (SecurityNotice) y la verificación diaria
+de las listas negras, de fuentes que fallan o cambiaron de dirección (SourceNotice).
 Un canal que falla solo deja un registro; no detiene a los demás ni al motor."""
 import asyncio
 import hashlib
@@ -84,7 +85,31 @@ class SecurityNotice:
         return ["minOS (seguridad)", self.title, f"{self.message} {self.dashboard_url}"]
 
 
-Notice = AlertNotice | SecurityNotice
+@dataclass(frozen=True)
+class SourceNotice:
+    """Aviso sobre las fuentes de la plataforma (no de un objetivo): p. ej. una lista negra cuya dirección cambió."""
+    at: datetime
+    kind: str
+    title: str
+    message: str
+    dashboard_url: str
+
+    @property
+    def subject(self) -> str:
+        return f"[minOS] Listas negras · {self.title}"
+
+    @property
+    def text(self) -> str:
+        return "\n".join([self.title, self.message, f"Detalle en el tablero (botón \"Listas\"): {self.dashboard_url}"])
+
+    def payload(self) -> dict:
+        return {"text": self.text, "source": asdict(self) | {"at": self.at.isoformat()}}
+
+    def whatsapp_params(self) -> list[str]:
+        return ["minOS (listas negras)", self.title, f"{self.message} {self.dashboard_url}"[:1000]]
+
+
+Notice = AlertNotice | SecurityNotice | SourceNotice
 
 
 class Channel(ABC):

@@ -81,6 +81,17 @@ class WatchlistOut(Camel):
     last_changed_at: datetime | None = None
     last_error: str | None = None
     uploaded_by: str | None = None
+    # Verificación diaria de la fuente (listas oficiales): "ok" o "problema" y el detalle.
+    health_status: str | None = None
+    health_detail: str | None = None
+    health_checked_at: datetime | None = None
+
+
+class WatchlistHealthOut(Camel):
+    slug: str
+    name: str
+    status: str
+    problems: list[str]
 
 
 class CustomListInput(Camel):

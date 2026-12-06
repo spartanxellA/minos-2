@@ -238,6 +238,10 @@ export interface Watchlist {
   lastChangedAt: string | null;
   lastError: string | null;
   uploadedBy: string | null;
+  /** Verificación diaria de la fuente (listas oficiales): "ok" o "problema"; el detalle trae un problema por línea. */
+  healthStatus: "ok" | "problema" | null;
+  healthDetail: string | null;
+  healthCheckedAt: string | null;
 }
 
 export type UploadMode = "full" | "update";
@@ -584,6 +588,8 @@ export const api = {
   watchlistUploads: (slug: string) => get<WatchlistUpload[]>(`/api/watchlists/custom/${slug}/uploads`),
   matchHistory: (matchId: number) => get<EntryChange[]>(`/api/screening/matches/${matchId}/history`),
   deleteWatchlist: (slug: string) => request<void>(`/api/watchlists/custom/${slug}`, { method: "DELETE" }),
+  // Verifica ahora las fuentes de las listas oficiales (el worker lo hace solo una vez al día). Solo administradores.
+  checkWatchlistSources: () => request<{ slug: string; status: string; problems: string[] }[]>("/api/watchlists/health", { method: "POST" }),
 
   me: () => get<Me>("/api/auth/me"),
   login: (email: string, password: string) => request<Me>("/api/auth/login", { method: "POST", json: { email, password } }),

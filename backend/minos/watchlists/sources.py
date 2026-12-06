@@ -55,6 +55,13 @@ class OfficialSource:
     headers: tuple[tuple[str, str], ...] = ()
     # Sin fetch se descarga url tal cual.
     fetch: Fetcher | None = None
+    # Para la verificación diaria: qué se agrega a url para pedir una muestra pequeña (una parte o una página).
+    probe_suffix: str = ""
+    # Si el archivo no cambia en este lapso, la verificación diaria avisa: la fuente pudo dejar de actualizarse (el SAT
+    # dejó su dirección vieja sirviendo un listado congelado de 2025 cuando se mudó a Azure).
+    stale_after: timedelta = timedelta(days=60)
+    # Cómo empieza un archivo válido (sin espacios ni BOM, en minúsculas); vacío = solo se revisa que no sea HTML.
+    starts_with: tuple[str, ...] = ()
 
 
 # --- XML ------------------------------------------------------------------------------------------
@@ -741,18 +748,21 @@ OFFICIAL_SOURCES: dict[str, OfficialSource] = {s.slug: s for s in [
         Category.SANCTIONS, "https://www.treasury.gov/ofac/downloads/sdn.xml",
         "https://sanctionssearch.ofac.treas.gov/", "Dominio público (gobierno de EE. UU.).", parse_ofac,
         timedelta(hours=6),
+        starts_with=("<",),
     ),
     OfficialSource(
         "ofac-cons", "OFAC: lista consolidada (no SDN)", "Departamento del Tesoro de EE. UU.",
         Category.SANCTIONS, "https://www.treasury.gov/ofac/downloads/consolidated/consolidated.xml",
         "https://ofac.treasury.gov/consolidated-sanctions-list-non-sdn-lists", "Dominio público (gobierno de EE. UU.).",
         parse_ofac, timedelta(hours=6),
+        starts_with=("<",),
     ),
     OfficialSource(
         "un-sc", "ONU: lista consolidada del Consejo de Seguridad", "Consejo de Seguridad de las Naciones Unidas",
         Category.SANCTIONS, "https://scsanctions.un.org/resources/xml/en/consolidated.xml",
         "https://main.un.org/securitycouncil/es/content/un-sc-consolidated-list",
         "Información pública de la ONU; citar la fuente.", parse_un,
+        starts_with=("<",),
     ),
     OfficialSource(
         "eu-fsf", "UE: sanciones financieras consolidadas", "Comisión Europea",
@@ -760,12 +770,14 @@ OFFICIAL_SOURCES: dict[str, OfficialSource] = {s.slug: s for s in [
         "https://webgate.ec.europa.eu/fsd/fsf/public/files/xmlFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw",
         "https://data.europa.eu/data/datasets/consolidated-list-of-persons-groups-and-entities-subject-to-eu-financial-sanctions",
         "Reutilización permitida citando la fuente (Decisión 2011/833/UE).", parse_eu,
+        starts_with=("<",),
     ),
     OfficialSource(
         "uk-fcdo", "Reino Unido: UK Sanctions List", "Foreign, Commonwealth & Development Office",
         Category.SANCTIONS, "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml",
         "https://www.gov.uk/government/publications/the-uk-sanctions-list",
         "Open Government Licence v3.0; citar la fuente.", parse_uk,
+        starts_with=("<",),
     ),
     OfficialSource(
         "sat-69b", "SAT: artículo 69-B (EFOS presuntos y definitivos)", "Servicio de Administración Tributaria",
@@ -777,6 +789,7 @@ OFFICIAL_SOURCES: dict[str, OfficialSource] = {s.slug: s for s in [
         # Carpeta con los listados por supuesto: créditos firmes y exigibles, no localizados, cancelados y sentencias.
         Category.TAX, f"{SAT_FILES}/Documents_AGR", SAT_INFO_URL,
         "Información pública del SAT (art. 69 del CFF).", parse_sat_69, fetch=fetch_sat_69,
+        probe_suffix="/Firmes.csv",
     ),
     OfficialSource(
         "worldbank", "Banco Mundial: empresas e individuos inhabilitados", "Grupo Banco Mundial",
@@ -785,6 +798,7 @@ OFFICIAL_SOURCES: dict[str, OfficialSource] = {s.slug: s for s in [
         "Información pública del Banco Mundial; citar la fuente.", parse_worldbank,
         # Solo se descarga si se configura MINOS_WATCHLISTS__WORLDBANK_API_KEY.
         headers=(("apikey", "{worldbank_api_key}"),),
+        starts_with=("{",),
     ),
     OfficialSource(
         "us-csl", "EE. UU.: lista consolidada de Comercio y Estado (BIS, DDTC, no proliferación)",
@@ -802,11 +816,13 @@ OFFICIAL_SOURCES: dict[str, OfficialSource] = {s.slug: s for s in [
         "fbi-wanted", "FBI: personas más buscadas", "Federal Bureau of Investigation", Category.OTHER,
         "https://api.fbi.gov/wanted/v1/list", "https://www.fbi.gov/wanted",
         "Dominio público (gobierno de EE. UU.).", parse_fbi, fetch=fetch_fbi,
+        probe_suffix="?pageSize=1", starts_with=("{",),
     ),
     OfficialSource(
         "au-dfat", "Australia: lista consolidada de sanciones (DFAT)", "Department of Foreign Affairs and Trade",
         Category.SANCTIONS, "https://www.dfat.gov.au/sites/default/files/Australian_Sanctions_Consolidated_List.xlsx",
         "https://www.dfat.gov.au/international-relations/security/sanctions/consolidated-list",
         "Información pública del gobierno de Australia; citar la fuente.", parse_dfat,
+        starts_with=("pk",),
     ),
 ]}
