@@ -307,10 +307,14 @@ class WatchlistSync:
     async def download(self, source: OfficialSource) -> bytes:
         url = self._s.urls.get(source.slug, source.url)
         headers = {k: v.format(worldbank_api_key=self._s.worldbank_api_key) for k, v in source.headers}
-        response = await self._http.get(url, headers=headers, follow_redirects=True,
-                                        timeout=self._s.download_timeout.total_seconds())
-        response.raise_for_status()
-        return response.content
+
+        async def get(address: str) -> bytes:
+            response = await self._http.get(address, headers=headers, follow_redirects=True,
+                                            timeout=self._s.download_timeout.total_seconds())
+            response.raise_for_status()
+            return response.content
+
+        return await source.fetch(get, url) if source.fetch else await get(url)
 
     async def refresh(self, source: OfficialSource) -> None:
         """Descarga y guarda una lista. Un error queda en la lista (panel de listas) y no tumba al worker."""

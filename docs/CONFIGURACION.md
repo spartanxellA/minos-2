@@ -194,7 +194,7 @@ las direcciones a partir de `DOMAIN`. Al agregar un ajuste a `config.py` hay que
 | Variable | Por omisión | En Docker |
 | --- | --- | --- |
 | `MINOS_WATCHLISTS__ENABLED` | true | `WATCHLISTS_ENABLED` |
-| `MINOS_WATCHLISTS__SOURCES` | `["ofac-sdn", "ofac-cons", "un-sc", "eu-fsf", "uk-fcdo", "sat-69b", "worldbank"]` | `MINOS_WATCHLISTS__SOURCES` |
+| `MINOS_WATCHLISTS__SOURCES` | `["ofac-sdn", "ofac-cons", "un-sc", "eu-fsf", "uk-fcdo", "sat-69b", "sat-69", "worldbank", "us-csl", "iadb", "fbi-wanted", "au-dfat"]` | `MINOS_WATCHLISTS__SOURCES` |
 | `MINOS_WATCHLISTS__URLS` | `{}` | `MINOS_WATCHLISTS__URLS` |
 | `MINOS_WATCHLISTS__WORLDBANK_API_KEY` | (vacío) | `WORLDBANK_API_KEY` |
 | `MINOS_WATCHLISTS__RETRY_AFTER` | 3600 s | `MINOS_WATCHLISTS__RETRY_AFTER` |
