@@ -200,6 +200,8 @@ las direcciones a partir de `DOMAIN`. Al agregar un ajuste a `config.py` hay que
 | `MINOS_WATCHLISTS__RETRY_AFTER` | 3600 s | `MINOS_WATCHLISTS__RETRY_AFTER` |
 | `MINOS_WATCHLISTS__DOWNLOAD_TIMEOUT` | 180 s | `MINOS_WATCHLISTS__DOWNLOAD_TIMEOUT` |
 | `MINOS_WATCHLISTS__SCREEN_EVERY` | 30 s | `MINOS_WATCHLISTS__SCREEN_EVERY` |
+| `MINOS_WATCHLISTS__HEALTH_EVERY` | 86400 s (verificación diaria de las fuentes) | `MINOS_WATCHLISTS__HEALTH_EVERY` |
+| `MINOS_WATCHLISTS__MIN_KEPT_RATIO` | 0.5 (se rechaza una descarga con menos de la mitad de los registros) | `MINOS_WATCHLISTS__MIN_KEPT_RATIO` |
 
 ### Servicio de análisis (`nlp`)
 

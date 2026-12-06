@@ -328,9 +328,15 @@ class WatchlistSync:
                     row.last_checked_at, row.last_error = now, None
                     await session.commit()
                     return
+                before = row.entry_count
             records = await asyncio.to_thread(lambda: list(source.parser(data, source.slug)))
             if not records:
                 raise ValueError("La lista llegó vacía; se conserva la versión anterior.")
+            if before and len(records) < before * self._s.min_kept_ratio:
+                # Una lista oficial no pierde la mitad de sus registros de un día para otro: es un cambio de formato o
+                # un archivo incompleto. Mejor conservar la versión anterior y que el error se vea en el panel.
+                raise ValueError(f"La descarga trajo {len(records)} registros y había {before}; se conserva la versión "
+                                 "anterior (¿cambió el formato del archivo?).")
             await save_list(self._db, source.slug, records, version, now, official=source)
         except asyncio.CancelledError:
             raise

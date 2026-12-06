@@ -95,6 +95,7 @@ zona `MINOS_TIMEZONE`.
 | `POST /api/screening/matches/{id}/review` | Analista | `{decision: "confirmed" \| "dismissed" \| "pending", note}` |
 | `GET /api/screening/matches/{id}/history` | Lector | Historial del registro en su lista |
 | `GET /api/watchlists` | Lector | Listas oficiales y propias, con su estado |
+| `POST /api/watchlists/health` | Administrador | Verifica ahora las fuentes de las listas oficiales (sin mandar avisos) |
 | `POST /api/watchlists/custom` | Administrador | `{name, category, csv, mode, fileName}` |
 | `POST /api/watchlists/custom/file` | Administrador | El archivo en el cuerpo (hasta 300 MB): `name`, `category`, `mode`, `fileName` en la URL |
 | `DELETE /api/watchlists/custom/{slug}` | Administrador | Borra una lista propia |

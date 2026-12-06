@@ -201,6 +201,12 @@ class WatchlistSettings(BaseModel):
     download_timeout: Duration = timedelta(minutes=3)
     # Cada cuánto se buscan objetivos nuevos o cambiados para revisarlos.
     screen_every: Duration = timedelta(seconds=30)
+    # Verificación de las fuentes: que cada dirección responda, no se haya movido y entregue un archivo con el formato
+    # esperado. Si algo falla se avisa por los canales de avisos y queda en el panel de listas.
+    health_every: Duration = timedelta(hours=24)
+    # Una descarga que trae menos de esta fracción de los registros que había se rechaza (probable cambio de formato
+    # o archivo incompleto) y se conserva la versión anterior.
+    min_kept_ratio: float = Field(default=0.5, ge=0, le=1)
 
 
 class AuthSettings(BaseModel):

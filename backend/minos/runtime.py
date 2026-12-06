@@ -14,7 +14,7 @@ from .db import Database
 from .notifications import Notifier
 from .pipeline import IngestionWorker, RiskEngine
 from .pipeline.stream import JetstreamIngestion
-from .watchlists import Screener, WatchlistSync
+from .watchlists import Screener, WatchlistHealth, WatchlistSync
 
 log = logging.getLogger("minos")
 
@@ -31,6 +31,7 @@ class Runtime:
     notifier: Notifier
     watchlists: WatchlistSync
     screener: Screener
+    health: WatchlistHealth
     _tasks: list[asyncio.Task] = field(default_factory=list)
 
     @classmethod
@@ -47,7 +48,8 @@ class Runtime:
         ingestion = IngestionWorker(database, connectors, analyzer, bus, settings.ingestion)
         watchlists = WatchlistSync(database, bus, http, settings.watchlists)
         screener = Screener(database, bus, settings.watchlists, notifier, engine)
-        return cls(settings, database, bus, http, connectors, engine, ingestion, notifier, watchlists, screener)
+        health = WatchlistHealth(database, bus, http, settings.watchlists, notifier, watchlists)
+        return cls(settings, database, bus, http, connectors, engine, ingestion, notifier, watchlists, screener, health)
 
     def spawn(self, coro, name: str) -> None:
         self._tasks.append(asyncio.create_task(coro, name=name))
@@ -64,6 +66,7 @@ class Runtime:
             log.info("Listas negras: %s", ", ".join(s.slug for s in self.watchlists.sources) or "solo las propias")
             self.spawn(self.watchlists.run(), "watchlists")
             self.spawn(self.screener.run(), "screening")
+            self.spawn(self.health.run(), "watchlist-health")
         jetstream = self.settings.connectors.jetstream
         if jetstream.enabled:
             stream = JetstreamIngestion(self.db, self.ingestion, self.bus, self.http, jetstream)
