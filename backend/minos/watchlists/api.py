@@ -164,7 +164,7 @@ async def _save_custom(name: str, category: str, data: bytes, session: AsyncSess
                                 "actualizaciones.")
         # Una actualización conserva el nombre y el tipo de la lista.
         name, category = current.name, current.category
-    records = parse_custom_csv(data, slug)
+    records = parse_custom_csv(data, slug, file_name)
     if category == "pep":
         # Una lista PEP es de personas, aunque el archivo no traiga tipo, RFC ni CURP.
         records = (replace(r, kind=EntryKind.PERSON) if r.kind == EntryKind.OTHER else r for r in records)

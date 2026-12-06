@@ -616,9 +616,13 @@ CUSTOM_COLUMNS = {
 _IGNORED_SUFFIX = " similarity"
 
 
-def _custom_rows(data: bytes) -> tuple[list[str], Iterable[list[str]]]:
+def _custom_rows(data: bytes, legacy: str | None = None) -> tuple[list[str], Iterable[list[str]]]:
     """Encabezados y filas de un CSV o de un JSON (lista de objetos, {"results": [...]} o un objeto por línea)."""
     text = decode_text(data).strip()
+    if legacy and not any(line.count("|") >= 3 for line in text.splitlines()[:50]):
+        first = next(csv.reader(io.StringIO(text[:4096])), [])
+        if not any(_header_key(c).startswith(("nombre", "name", "razon social")) for c in first):
+            return _legacy_rows(text, LEGACY_LAYOUTS[legacy])
     if text[:1] in "[{":
         try:
             payload = json.loads(text)
@@ -681,14 +685,121 @@ def _pipe_layout(sample: list[list[str]]) -> tuple[str, ...]:
     return PIPE_LAYOUT_INTL if votes(3, 4) > votes(5, 6) else PIPE_LAYOUT
 
 
-def parse_custom_csv(data: bytes, source: str) -> Iterator[WatchlistRecord]:
+# --- Archivos de la versión anterior de minOS ------------------------------------------------------
+# Se llaman lirXXXddmmaaaa.csv (XXX es el acrónimo de la lista), no traen encabezado y van todos los campos entre
+# comillas. Las columnas de cada lista son las del layout de "Listas Negras Totales" (hoja Global Lists), revisadas
+# contra los archivos reales del 18/11/2026. Una persona con varios alias ocupa una fila por alias.
+# Varios campos pueden ir a "motivo" o a "ubicacion": se juntan en ese orden.
+LEGACY_FILE = re.compile(r"(?:^|[\\/])lir([a-z]{3,4})\d{8}(?:\.[a-z]+)?$", re.IGNORECASE)
+_N, _A, _T, _B, _C, _R = "nombre", "alias", "tipo", "fecha de nacimiento", "nacionalidad", "rfc"
+_P, _D, _M, _U, _S = "cargo", "dependencia", "motivo", "ubicacion", "status"
+LEGACY_LAYOUTS: dict[str, tuple[str, ...]] = {
+    "apa": (_N, _U, _C, _M, _S),                      # Patriot Act: nombre, dirección, país, regulación
+    "atf": (_N, _A, _M, _U, _S),                      # ATF: nombre, alias, delito, distrito
+    "bam": (_N, _U, _C, _M, _S),                      # Banco Mundial: nombre, dirección, país, inhabilitación
+    "bid": (_N, _T, _M, _C, _M, _M, _S),              # BID: nombre, tipo, observaciones, país, periodo, causas
+    "bis": (_N, _T, _M, _C, _S),                      # BIS: nombre, tipo, programa, país
+    "boe": (_N, _B, _C, _M, _S),                      # Bank of England: nombre, nacimiento, país, programa
+    "bsn": (_N, _C, _M, _M, _M, _S),                  # ISN: nombre, país, imposición, vigencia, referencia
+    "cia": (_N, _P, _C, _S),                          # CIA (jefes de Estado y gabinetes): nombre, cargo, país
+    "cor": (_N, _P, _U, _S),                          # Corredores públicos: nombre, plaza, estado
+    "dea": (_N, _A, _B, _C, _S),
+    "dfa": (_N, _T, _B, _C, _S),
+    "don": (_N, _R, _M, _U, _C, _S),                  # Donatarias: nombre, RFC, representante legal, estado
+    "dtc": (_N, _B, _M, _C, _S),                      # DDTC: nombre, nacimiento, referencia, país
+    "epa": (_N, _A, _B, _C, _S),
+    "eun": (_N, _B, _C, _M, _S),                      # UE: nombre, nacimiento, país, programa
+    "fbi": (_N, _A, _B, _C, _S),
+    "fps": (_N, _M, _D, _D, _M, _S),                  # Servidores públicos sancionados: causa, autoridad, dependencia, periodo
+    "fse": (_N, _A, _C, _M, _S),
+    "ice": (_N, _B, _M, _C, _S),                      # ICE: nombre, nacimiento, delito, país
+    "itp": (_N, _A, _B, _C, _S),                      # Interpol
+    "kpn": (_N, _A, _B, _P, _U, _U, _C, _M, _M, _S, _R),  # Kingpin, mismo layout que OFAC
+    "lmw": (_N, _A, _M, _C, _S),
+    "mem": (_N, _P, _C, _S, "fecha de alta"),         # Misiones extranjeras: nombre, cargo, país, estatus, alta
+    "nor": (_N, _R, _P, _U, _C, _S),                  # Notarios: nombre, RFC, notaría, estado
+    "not": (_N, _R, _P, _U, _C, _S),
+    "ofc": (_N, _A, _B, _P, _U, _U, _C, _M, _M, _S, _R),  # OFAC: ..., dirección, ciudad, país, observaciones, programa
+    "onu": (_N, _A, _B, _C, _S, _R),
+    "pap": (_N, _A, _P, _B, _C, _S),                  # Alto perfil: nombre, alias, profesión, nacimiento, país
+    "pcs": (_N, "id", _M, _M, _S),                    # Proveedores sancionados: nombre, expediente, procedimiento, ley
+    "pgj": (_N, _A, _U, _C, _S),
+    "pgr": (_N, _A, _M, _C, _S),
+    "pis": (_N, _A, _B, _C, _S),
+    "ppe": (_N, _P, _D, _B, _R, _S),                  # PEP nacionales
+    "ppf": (_N, _B, _P, _S, _R, _D),                  # Funcionarios que no son PEP
+    "ppi": (_N, _B, _P, _C, _S, _R, _D),              # PEP internacionales
+    "ppx": (_N, _B, _P, _S, _R, _D),                  # Ex PEP
+    "sat": (_N, _R, _T, _M, _S),                      # SAT 69: nombre, RFC, M/F, supuesto
+    "satb": (_N, _R, _M, _S),                         # SAT 69-B: nombre, RFC, situación
+    "ssi": (_N, _A, _C, _M, _S),
+    "usm": (_N, _A, _M, _C, _S),
+}
+# Tipos de persona del SAT en una letra.
+_LEGACY_KIND = {"m": "moral", "f": "fisica"}
+# Fechas desconocidas: "00/00/0000"; con solo el año: "00/00/1964".
+_UNKNOWN_DAY = re.compile(r"00[/-]00[/-](\d{4})")
+
+
+def legacy_code(file_name: str | None) -> str | None:
+    """Acrónimo de la lista si el archivo es de la versión anterior de minOS (lirppe18112026.csv → ppe)."""
+    m = LEGACY_FILE.search((file_name or "").strip())
+    code = m and m.group(1).lower()
+    return code if code in LEGACY_LAYOUTS else None
+
+
+def _legacy_rows(text: str, layout: tuple[str, ...]) -> tuple[list[str], Iterator[list[str]]]:
+    keys = list(dict.fromkeys(f for f in layout if f))
+
+    def merged(row: list[str]) -> list[str]:
+        values: dict[str, list[str]] = {k: [] for k in keys}
+        for field, cell in zip(layout, row):
+            cell = " ".join(cell.split())
+            if field and cell and not (cell.startswith("Column") and cell[6:].isdigit()):
+                values[field].append(cell)
+        if values.get(_T) and values[_T][0].lower() in _LEGACY_KIND:
+            values[_T] = [_LEGACY_KIND[values[_T][0].lower()]]
+        if values.get(_B):
+            birth = values[_B][0]
+            values[_B] = [] if birth.startswith("00/00/0000") else [_UNKNOWN_DAY.sub(r"\1", birth)]
+        return [" · ".join(values[k]) for k in keys]
+
+    def rows() -> Iterator[list[str]]:
+        # Las filas seguidas de la misma persona que solo cambian en el alias son una sola persona.
+        alias = keys.index(_A) if _A in keys else None
+        current: list[str] | None = None
+        aliases: list[str] = []
+        for raw in csv.reader(io.StringIO(text)):
+            if not any(c.strip() for c in raw):
+                continue
+            row = merged(raw)
+            if alias is None:
+                yield row
+                continue
+            same = current is not None and row[:alias] + row[alias + 1:] == current[:alias] + current[alias + 1:]
+            if not same:
+                if current is not None:
+                    yield current[:alias] + ["; ".join(aliases)] + current[alias + 1:]
+                current, aliases = row, []
+            if row[alias] and row[alias] not in aliases:
+                aliases.append(row[alias])
+        if current is not None:
+            yield current[:alias] + ["; ".join(aliases)] + current[alias + 1:]
+
+    return keys, rows()
+
+
+def parse_custom_csv(data: bytes, source: str, file_name: str | None = None) -> Iterator[WatchlistRecord]:
     """Lista propia (PEP, lista de la UIF para sujetos obligados, sancionados de la SESNA, etc.) en CSV o JSON.
 
     Necesita una columna de nombre ("nombre"/"name", o "nombre(s)" + "apellido paterno" + "apellido materno"); las
     demás son opcionales: tipo, alias (separados por ;), fecha de nacimiento, nacionalidad, RFC, CURP, id, lista,
     cargo, dependencia, motivo o programa, ubicación, fecha de publicación, estatus y URL.
+
+    Los archivos de la versión anterior de minOS (lirXXXddmmaaaa.csv, sin encabezado) se leen con el layout de su
+    lista, que se toma del nombre del archivo.
     """
-    keys, rows = _custom_rows(data)
+    keys, rows = _custom_rows(data, legacy_code(file_name))
     keys = ["" if k.endswith(_IGNORED_SUFFIX) else k for k in keys]
     cols = {field: _col(keys, *options, exact=True) for field, options in CUSTOM_COLUMNS.items()}
     # Encabezados más largos, como "Nombre del servidor público" o "Fecha de nacimiento (dd/mm/aaaa)".
@@ -711,9 +822,9 @@ def parse_custom_csv(data: bytes, source: str) -> Iterator[WatchlistRecord]:
         elif LOOKS_LIKE_RFC.fullmatch(birth.upper()) and not rfc:
             rfc, birth = birth.upper(), ""
         kind_text = ascii_fold(get("kind"))
-        if any(w in kind_text for w in ("moral", "empresa", "entidad", "organizacion", "company", "entity")) or len(rfc) == 12:
+        if any(w in kind_text for w in ("moral", "empresa", "entidad", "organizacion", "company", "entity", "firma")) or len(rfc) == 12:
             kind = EntryKind.ORGANIZATION
-        elif any(w in kind_text for w in ("fisica", "persona", "individuo", "person")) or curp or len(rfc) == 13:
+        elif any(w in kind_text for w in ("fisica", "persona", "individu", "person")) or curp or len(rfc) == 13:
             kind = EntryKind.PERSON
         else:
             kind = EntryKind.OTHER
