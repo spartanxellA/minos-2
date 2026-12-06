@@ -269,7 +269,7 @@ Cada objetivo (persona, empresa, institución o área de gobierno) se revisa con
 - Cada carga queda en `watchlist_uploads` (altas, cambios de estatus, otros cambios, sin cambio, retirados) y cada
   cambio de un registro en `watchlist_changes` con su fecha: el tablero muestra el historial de cargas de cada lista
   (con el detalle en CSV) y el historial de cada persona en la ficha de la coincidencia. Si cambia el estatus de una
-  coincidencia confirmada, se recalcula el índice (un PEP inactivo pesa la mitad) y queda una alerta.
+  coincidencia confirmada, se recalcula el índice (una coincidencia confirmada suma 20 puntos; una lista PEP, 10; una de actividad vulnerable —notarios, corredores, donatarias—, 5; un PEP inactivo pesa la mitad) y queda una alerta.
 - Coincidencia (`minos.domain.screening`): nombres sin acentos, títulos ni formas jurídicas, en cualquier orden, con
   tolerancia a errores de ortografía y a un segundo apellido ausente. Dos palabras se parecen si suenan igual (clave
   fonética para el español) o difieren en una letra (de 4 letras en adelante) o dos (de 8 en adelante). "Juan" y "Julián"

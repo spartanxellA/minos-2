@@ -138,7 +138,7 @@ async def upload_custom(body: CustomListInput, session: Session, request: Reques
 @watchlist_router.post("/watchlists/custom/file", response_model=CustomListResult, status_code=status.HTTP_201_CREATED)
 async def upload_custom_file(
     session: Session, request: Request, me: Admin, name: Annotated[str, Query(min_length=2, max_length=200)],
-    category: Annotated[Literal["pep", "sanctions", "tax", "debarment", "other"], Query()] = "pep",
+    category: Annotated[Literal["pep", "sanctions", "tax", "debarment", "vulnerable", "other"], Query()] = "pep",
     mode: Annotated[Literal["full", "update"], Query()] = "full",
     file_name: Annotated[str | None, Query(alias="fileName", max_length=255)] = None,
 ):

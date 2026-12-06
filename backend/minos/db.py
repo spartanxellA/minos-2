@@ -332,7 +332,7 @@ class WatchlistSource(Base):
 
     slug: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
-    # sanctions, pep, tax, debarment u other: decide cuánto pesa una coincidencia confirmada en el índice.
+    # sanctions, pep, tax, debarment, vulnerable u other: decide cuánto pesa una coincidencia confirmada en el índice.
     category: Mapped[str] = mapped_column(String(32))
     custom: Mapped[bool] = mapped_column(default=False)
     # Huella del último archivo: si no cambió, no se vuelve a procesar.

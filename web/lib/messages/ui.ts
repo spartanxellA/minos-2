@@ -101,6 +101,7 @@ export const UI: Record<string, [string, string]> = {
   "Sanciones": ["Sanctions", "Sanctions"],
   "Fiscal (SAT)": ["Tax (SAT)", "Fiscal (SAT)"],
   "Inhabilitación": ["Debarment", "Exclusion"],
+  "Actividad vulnerable": ["Vulnerable activity", "Activité vulnérable"],
   "Otra": ["Other", "Autre"],
   "Geoetiqueta": ["Geotag", "Géolocalisation"],
   "Perfil del autor": ["Author profile", "Profil de l'auteur"],

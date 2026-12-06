@@ -24,11 +24,14 @@ class Category:
     TAX = "tax"
     DEBARMENT = "debarment"
     OTHER = "other"
+    # Actividades vulnerables (Ley antilavado): notarios, corredores públicos, donatarias. Solo exponen, pesan poco.
+    VULNERABLE = "vulnerable"
 
 
 CATEGORY_LABEL = {
     Category.SANCTIONS: "Sanciones", Category.PEP: "Persona políticamente expuesta", Category.TAX: "Fiscal (SAT)",
     Category.DEBARMENT: "Inhabilitación", Category.OTHER: "Otra",
+    Category.VULNERABLE: "Actividad vulnerable",
 }
 
 Parser = Callable[[bytes, str], Iterable[WatchlistRecord]]

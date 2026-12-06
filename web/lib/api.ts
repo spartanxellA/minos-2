@@ -283,7 +283,7 @@ export const uploadChangesCsvUrl = (uploadId: number) => `${API_URL}/api/watchli
 // Las etiquetas de estas tablas van en español; se muestran con t(TABLA[llave]).
 export const WATCHLIST_CATEGORIES: Record<string, string> = {
   pep: msg("Persona políticamente expuesta"), sanctions: msg("Sanciones"), tax: msg("Fiscal (SAT)"),
-  debarment: msg("Inhabilitación"), other: msg("Otra"),
+  debarment: msg("Inhabilitación"), vulnerable: msg("Actividad vulnerable"), other: msg("Otra"),
 };
 
 export const SOURCE_LABEL: Record<string, string> = {

@@ -91,3 +91,9 @@ def test_loader_creates_and_replaces_lists(database, tmp_path, monkeypatch, caps
     asyncio.run(load.main([str(folder)]))
     [again] = asyncio.run(rows())
     assert again.slug == usm.slug and again.name == "Marshals" and again.entry_count == 1
+
+
+def test_vulnerable_activity_lists_weigh_less():
+    from minos.domain.risk import WatchlistHit, watchlist_adjust
+    assert load.LEGACY_LISTS["nor"][1] == load.LEGACY_LISTS["cor"][1] == load.LEGACY_LISTS["don"][1] == "vulnerable"
+    assert watchlist_adjust(20, [WatchlistHit("vulnerable")]) < watchlist_adjust(20, [WatchlistHit("pep")])

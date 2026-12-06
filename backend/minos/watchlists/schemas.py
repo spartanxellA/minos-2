@@ -96,7 +96,7 @@ class WatchlistHealthOut(Camel):
 
 class CustomListInput(Camel):
     name: str = Field(min_length=2, max_length=200)
-    category: Literal["pep", "sanctions", "tax", "debarment", "other"] = "pep"
+    category: Literal["pep", "sanctions", "tax", "debarment", "vulnerable", "other"] = "pep"
     # Contenido del archivo CSV tal cual (el tablero lo lee en el navegador).
     csv: str = Field(min_length=1, max_length=50_000_000)
     # full reemplaza la lista; update solo agrega y actualiza (archivo de actualizaciones).
