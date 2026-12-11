@@ -216,7 +216,10 @@ días, y `deploy/restore.sh fetch <ayer>` debe terminar sin errores (solo baja y
 
 - **No abre el sitio o el certificado falla:** revisa que el dominio apunte a la IP (`ping`) y que los puertos 80 y
   443 estén abiertos en `ufw` y en el firewall del proveedor. `minos logs caddy` dice qué pasó con Let's Encrypt.
-- **Olvidaste la contraseña o la cuenta quedó bloqueada:**
+- **Olvidaste la contraseña o la cuenta quedó bloqueada:** en la pantalla de entrada, «¿Olvidaste tu contraseña?»
+  manda un enlace por correo si el servidor tiene configuradas las variables `ALERT_EMAIL_HOST`, `_PORT`,
+  `_USERNAME`, `_PASSWORD` y `_FROM` en `.env`. Sin correo, un administrador genera el enlace con el botón «Enlace»
+  de Usuarios y se lo pasa a la persona. Si no queda ningún administrador que pueda entrar:
   `minos run --rm migrate python -m minos.users password tu@correo.com` (también quita los bloqueos por intentos).
   Un bloqueo por intentos desde otra IP no te impide entrar desde la tuya; los bloqueos vencen solos en 15 minutos.
   Caddy no acepta `X-Forwarded-For` de fuera, así que la IP que cuenta es la real de quien se conecta.

@@ -7,7 +7,7 @@ API (en local, http://localhost:5080/docs). Caddy no los expone en el servidor.
 ## Reglas generales
 
 - **Sesión**: cookie `minos_session` (HttpOnly, SameSite=Lax) que da `POST /api/auth/login`. Todas las rutas la piden,
-  salvo `/health`, el inicio y el cierre de sesión. Sin sesión: `401`.
+  salvo `/health`, el inicio y el cierre de sesión y `/api/auth/password-reset/*`. Sin sesión: `401`.
 - **Rol**: lector < analista < administrador. Con un rol menor al pedido: `403`. "Lector" significa cualquier cuenta.
 - **Origen**: una petición que cambia datos desde otro sitio se rechaza con `403`.
 - **Actividad**: solo `GET /api/auth/me` y `POST /api/auth/activity` cuentan como actividad de la persona; las demás
@@ -28,6 +28,10 @@ API (en local, http://localhost:5080/docs). Caddy no los expone en el servidor.
 | `POST /api/auth/activity` | Lector | El tablero avisa que la persona lo está usando (a lo más una vez por minuto) |
 | `PUT /api/auth/preferences` | Lector | `{language: "es" \| "en" \| "fr"}` |
 | `POST /api/auth/password` | Lector | `{currentPassword, newPassword}`; cierra las demás sesiones de la cuenta |
+| `POST /api/auth/password-reset/request` | — | `{email}`; manda el enlace de restablecimiento si la cuenta existe y está activa. Siempre `202` con el mismo mensaje; 3 pedidos por correo y 10 por IP por hora |
+| `POST /api/auth/password-reset/check` | — | `{token}`; `{email, expiresAt}` si el enlace sirve, `400` si no |
+| `POST /api/auth/password-reset/confirm` | — | `{token, newPassword}`; `204`. Cambia la contraseña, gasta el enlace, cierra todas las sesiones de la cuenta y quita sus bloqueos |
+| `POST /api/users/{id}/reset-link` | Administrador | `{url, expiresAt}`: enlace de restablecimiento de 24 h para pasárselo a la persona (cuando el servidor no manda correo); `409` si la cuenta está inactiva |
 | `GET /api/users` | Administrador | Cuentas |
 | `POST /api/users` | Administrador | `{email, name, role, password}`; `role` es `viewer`, `analyst` o `admin` |
 | `PATCH /api/users/{id}` | Administrador | Cambia `name`, `role`, `active` o `password` (quita también los bloqueos) |
@@ -102,7 +106,7 @@ zona `MINOS_TIMEZONE`.
 | `GET /api/watchlists/custom/{slug}/uploads` | Lector | Historial de cargas, `limit` (50, máximo 200) |
 | `GET /api/watchlists/uploads/{id}/changes.csv` | Analista | Detalle de una carga |
 
-`category` es `pep`, `sanctions`, `tax`, `debarment` u `other`; `mode` es `full` (reemplaza) o `update` (altas y cambios).
+`category` es `pep`, `sanctions`, `tax`, `debarment`, `vulnerable` u `other`; `mode` es `full` (reemplaza) o `update` (altas y cambios).
 
 ## Auditoría y salud
 
