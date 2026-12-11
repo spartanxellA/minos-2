@@ -201,6 +201,12 @@ dialog.idle-warning p { margin: 0; }
 dialog.idle-warning .countdown { font-variant-numeric: tabular-nums; }
 .login form > .logo + h1 { text-align: center; }
 .login form > .logo + h1 + p { text-align: center; }
+.login h2 { margin: 4px 0 0; font-size: 16px; }
+.login .small { font-size: 13px; }
+.login button.link.forgot { align-self: center; font-size: 13px; }
+.login .notice.ok-notice { background: color-mix(in srgb, var(--pos) 12%, transparent); }
+.reset-link { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.reset-link .row input { flex: 1; min-width: 0; color: var(--ink); font-family: ui-monospace, monospace; font-size: 12px; }
 .badge { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--neg); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 table.sources { width: 100%; }
 table.sources td.error { color: var(--neg); font-weight: 600; }

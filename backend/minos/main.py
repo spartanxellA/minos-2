@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api import router, ws_router
 from .accounts import auth_router, users_router
+from .password_reset import admin_reset_router, reset_router
 from .analytics import analytics_router
 from .geo.api import geo_router
 from .audit import audit_router
@@ -70,6 +71,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(auth_router)
     app.include_router(users_router)
+    app.include_router(reset_router)
+    app.include_router(admin_reset_router)
     app.include_router(audit_router)
     app.include_router(analytics_router)
     app.include_router(geo_router)

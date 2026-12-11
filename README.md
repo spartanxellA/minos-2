@@ -109,6 +109,18 @@ docker compose run --rm migrate python -m minos.users add tu@correo.com --role a
 docker compose run --rm migrate python -m minos.users password tu@correo.com   # olvidó su contraseña o quedó bloqueada
 ```
 
+**¿Olvidaste tu contraseña?** En la pantalla de entrada, la persona escribe su correo y le llega un enlace
+(`…/#reset=<token>`) para elegir una contraseña nueva. La respuesta es la misma exista o no la cuenta, y el correo se
+manda después de responder, así que no revela qué correos tienen cuenta. El enlace sirve una sola vez y vence en una
+hora (`MINOS_AUTH__PASSWORD_RESET_TTL`); pedir otro anula el anterior, y cambiar la contraseña por cualquier vía o
+desactivar la cuenta anula los pendientes. Al usarlo se cierran todas las sesiones de la cuenta y se quitan sus
+bloqueos por intentos. Hay un límite de 3 solicitudes por correo y 10 por IP cada hora. El correo sale por el SMTP de
+los avisos (`ALERT_EMAIL_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD` y `_FROM`; `ALERT_EMAIL_TO` no hace falta) con la
+dirección de `DASHBOARD_URL`. **Sin SMTP** no sale ningún correo: un administrador abre Usuarios, pulsa "Enlace" en la
+cuenta y le hace llegar el enlace que aparece (vale 24 h, `MINOS_AUTH__ADMIN_RESET_LINK_TTL`). Todo queda en
+Auditoría: solicitudes (con el motivo si no se mandó: cuenta inexistente, desactivada, límite o sin SMTP), correos que
+fallaron, enlaces generados y contraseñas restablecidas; nunca el token.
+
 Seguridad: contraseñas con scrypt y mínimo 10 caracteres. Contra fuerza bruta, con contadores en Redis que valen igual
 para correos con y sin cuenta (un bloqueo no revela qué correos existen) y que responden `429` con `Retry-After`:
 5 fallos con un correo desde una IP bloquean ese correo en esa IP 15 minutos (la persona dueña sigue entrando desde la

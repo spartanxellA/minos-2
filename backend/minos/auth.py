@@ -223,10 +223,13 @@ async def create_user(session: AsyncSession, email: str, name: str, role: Role, 
 
 
 async def end_sessions(session: AsyncSession, user_id: uuid.UUID, keep: str | None = None) -> None:
+    """Cierra las sesiones de la cuenta (menos keep) y anula sus enlaces pendientes para restablecer la contraseña:
+    se llama al cambiar la contraseña o desactivar la cuenta."""
     q = delete(db.UserSession).where(db.UserSession.user_id == user_id)
     if keep:
         q = q.where(db.UserSession.token_hash != keep)
     await session.execute(q)
+    await session.execute(delete(db.PasswordReset).where(db.PasswordReset.user_id == user_id))
 
 
 async def bootstrap_admin(database: db.Database, settings: Settings) -> bool:

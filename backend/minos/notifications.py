@@ -142,22 +142,32 @@ class EmailChannel(Channel):
         msg.set_content(notice.text)
         return msg
 
-    def _send_sync(self, msg: EmailMessage) -> None:
-        context = ssl.create_default_context()
-        if self._s.port == 465:
-            server = smtplib.SMTP_SSL(self._s.host, self._s.port, timeout=self._timeout, context=context)
-        else:
-            server = smtplib.SMTP(self._s.host, self._s.port, timeout=self._timeout)
-        with server:
-            if self._s.starttls and self._s.port != 465:
-                server.starttls(context=context)
-            if self._s.username:
-                server.login(self._s.username, self._s.password)
-            server.send_message(msg)
-
     async def send(self, notice: Notice) -> None:
-        # smtplib bloquea; corre en un hilo para no detener el ciclo de eventos.
-        await asyncio.to_thread(self._send_sync, self.message(notice))
+        await send_email(self._s, self.message(notice), self._timeout)
+
+
+def smtp_ready(settings: EmailSettings) -> bool:
+    """Hay servidor SMTP y remitente (para correos a una persona, como el de restablecer la contraseña)."""
+    return bool(settings.host and settings.from_addr)
+
+
+def _send_email_sync(s: EmailSettings, msg: EmailMessage, timeout: float) -> None:
+    context = ssl.create_default_context()
+    if s.port == 465:
+        server = smtplib.SMTP_SSL(s.host, s.port, timeout=timeout, context=context)
+    else:
+        server = smtplib.SMTP(s.host, s.port, timeout=timeout)
+    with server:
+        if s.starttls and s.port != 465:
+            server.starttls(context=context)
+        if s.username:
+            server.login(s.username, s.password)
+        server.send_message(msg)
+
+
+async def send_email(settings: EmailSettings, msg: EmailMessage, timeout: float) -> None:
+    # smtplib bloquea; corre en un hilo para no detener el ciclo de eventos.
+    await asyncio.to_thread(_send_email_sync, settings, msg, timeout)
 
 
 class WebhookChannel(Channel):
