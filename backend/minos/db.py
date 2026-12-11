@@ -294,6 +294,21 @@ class UserSession(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
+class PasswordReset(Base):
+    """Enlace para restablecer la contraseña (pedido desde la pantalla de entrada o generado por un administrador).
+    Solo se guarda el SHA-256 del token; sirve una vez y vence."""
+
+    __tablename__ = "password_resets"
+    __table_args__ = (Index("ix_password_resets_user", "user_id"),)
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    # "email" (lo pidió la persona) o "admin" (lo generó un administrador desde Usuarios).
+    via: Mapped[str] = mapped_column(String(16))
+
+
 class AuditEvent(Base):
     """Bitácora de auditoría: quién hizo qué, cuándo y desde dónde. Solo se agregan filas; la API no las cambia ni
     las borra. No tiene llaves foráneas a propósito: el registro sobrevive aunque se borre la cuenta o el objetivo,

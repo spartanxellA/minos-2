@@ -601,6 +601,13 @@ export const api = {
     request<void>("/api/auth/preferences", { method: "PUT", json: prefs }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<void>("/api/auth/password", { method: "POST", json: { currentPassword, newPassword } }),
+  /** ¿Olvidaste tu contraseña?: responde igual exista o no la cuenta. */
+  requestPasswordReset: (email: string) =>
+    request<{ message: string }>("/api/auth/password-reset/request", { method: "POST", json: { email } }),
+  checkPasswordReset: (token: string) =>
+    request<{ email: string; expiresAt: string }>("/api/auth/password-reset/check", { method: "POST", json: { token } }),
+  confirmPasswordReset: (token: string, newPassword: string) =>
+    request<void>("/api/auth/password-reset/confirm", { method: "POST", json: { token, newPassword } }),
 
   users: () => get<User[]>("/api/users"),
   createUser: (input: { email: string; name: string; role: Role; password: string }) =>
@@ -608,6 +615,8 @@ export const api = {
   updateUser: (id: string, changes: Partial<{ name: string; role: Role; active: boolean; password: string }>) =>
     request<User>(`/api/users/${id}`, { method: "PATCH", json: changes }),
   deleteUser: (id: string) => request<void>(`/api/users/${id}`, { method: "DELETE" }),
+  /** Enlace para que la cuenta elija una contraseña nueva (sirve una vez); el administrador se lo hace llegar. */
+  resetLink: (id: string) => request<{ url: string; expiresAt: string }>(`/api/users/${id}/reset-link`, { method: "POST" }),
 
   audit: (filters: AuditFilters, before?: number, limit = 100) =>
     get<AuditPage>(`/api/audit?${auditQuery(filters, { before, limit })}`),

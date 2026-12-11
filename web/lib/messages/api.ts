@@ -16,6 +16,9 @@ export const API: Record<string, [string, string]> = {
   "Origen no permitido": ["Origin not allowed", "Origine non autorisée"],
   "Inicia sesión": ["Please sign in", "Veuillez vous connecter"],
   "Se necesita el rol {role}": ["The {role} role is required", "Le rôle {role} est requis"],
+  "El enlace no es válido o ya venció. Pide uno nuevo.": ["The link is not valid or has expired. Request a new one.", "Le lien n'est pas valide ou a expiré. Demandez-en un nouveau."],
+  "Demasiadas solicitudes. Vuelve a intentar más tarde.": ["Too many requests. Try again later.", "Trop de demandes. Réessayez plus tard."],
+  "La cuenta está desactivada; actívala primero.": ["The account is deactivated; activate it first.", "Le compte est désactivé ; activez-le d'abord."],
 
   // Objetivos, menciones y cuestionario (api.py)
   "Objetivo no encontrado": ["Target not found", "Cible introuvable"],
@@ -98,6 +101,10 @@ export const API: Record<string, [string, string]> = {
   "Cierre de sesión": ["Sign-out", "Déconnexion"],
   "Sesión cerrada por inactividad": ["Session closed due to inactivity", "Session fermée pour inactivité"],
   "Cambio de contraseña propia": ["Own password changed", "Changement de son mot de passe"],
+  "Solicitud para restablecer contraseña": ["Password reset requested", "Demande de réinitialisation du mot de passe"],
+  "Correo para restablecer contraseña no enviado": ["Password reset email not sent", "E-mail de réinitialisation non envoyé"],
+  "Contraseña restablecida con enlace": ["Password reset with a link", "Mot de passe réinitialisé par lien"],
+  "Enlace para restablecer contraseña generado": ["Password reset link created", "Lien de réinitialisation créé"],
   "Cuenta creada": ["Account created", "Compte créé"],
   "Cuenta modificada": ["Account modified", "Compte modifié"],
   "Cuenta borrada": ["Account deleted", "Compte supprimé"],

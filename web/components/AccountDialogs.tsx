@@ -57,6 +57,9 @@ export function UsersDialog({ me, onClose }: { me: Me; onClose: () => void }) {
   const [users, setUsers] = useState<User[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState({ email: "", name: "", role: "viewer" as Role, password: "" });
+  // Último enlace generado para restablecer una contraseña (solo se muestra aquí; el servidor guarda su hash).
+  const [link, setLink] = useState<{ email: string; url: string; expiresAt: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   const { t } = useI18n();
 
   const load = () => api.users().then(setUsers).catch((err) => setError((err as Error).message));
@@ -85,6 +88,17 @@ export function UsersDialog({ me, onClose }: { me: Me; onClose: () => void }) {
     if (password) run(() => api.updateUser(u.id!, { password }));
   }
 
+  function createLink(u: User) {
+    setLink(null);
+    setCopied(false);
+    run(async () => setLink({ email: u.email, ...(await api.resetLink(u.id!)) }));
+  }
+
+  async function copyLink() {
+    if (!link) return;
+    await navigator.clipboard.writeText(link.url).then(() => setCopied(true)).catch(() => {});
+  }
+
   return (
     <Modal title={t("Usuarios")} onClose={onClose} wide>
       <table className="users">
@@ -102,6 +116,10 @@ export function UsersDialog({ me, onClose }: { me: Me; onClose: () => void }) {
               <td className="muted" data-label={t("Último acceso")}>{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : t("nunca")}</td>
               <td className="actions">
                 <button type="button" className="ghost" onClick={() => resetPassword(u)}>{t("Contraseña")}</button>
+                {u.active && (
+                  <button type="button" className="ghost" title={t("Generar un enlace para que {email} elija una contraseña nueva", { email: u.email })}
+                    onClick={() => createLink(u)}>{t("Enlace")}</button>
+                )}
                 {u.id !== me.id && (
                   <button type="button" className="ghost" onClick={() => run(() => api.updateUser(u.id!, { active: !u.active }))}>
                     {u.active ? t("Desactivar") : t("Activar")}
@@ -116,6 +134,17 @@ export function UsersDialog({ me, onClose }: { me: Me; onClose: () => void }) {
         </tbody>
       </table>
       {error && <p className="error" role="alert">{error}</p>}
+      {link && (
+        <div className="reset-link" role="status">
+          <span>{t("Enlace para restablecer la contraseña de {email}, válido hasta {date}. Mándaselo por un medio seguro; sirve una sola vez.", {
+            email: link.email, date: new Date(link.expiresAt).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }),
+          })}</span>
+          <div className="row">
+            <input readOnly value={link.url} aria-label={t("Enlace")} onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" onClick={copyLink}>{copied ? t("Copiado") : t("Copiar")}</button>
+          </div>
+        </div>
+      )}
       <h3>{t("Agregar cuenta")}</h3>
       <form className="row" onSubmit={add}>
         <input placeholder={t("Nombre")} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />

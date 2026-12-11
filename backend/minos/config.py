@@ -230,6 +230,14 @@ class AuthSettings(BaseModel):
     # Avisos de seguridad (bloqueos de IP y de correo) por los canales de notificaciones; como mucho tantos por hora.
     security_alerts_per_hour: int = 6
     min_password_length: int = 10
+    # "¿Olvidaste tu contraseña?": el enlace que llega por correo (SMTP de MINOS_NOTIFICATIONS__EMAIL__*) sirve una vez
+    # y vence en password_reset_ttl. Un administrador también puede generar uno desde Usuarios (vence en
+    # admin_reset_link_ttl), por ejemplo si el servidor no tiene SMTP.
+    password_reset_ttl: Duration = timedelta(hours=1)
+    admin_reset_link_ttl: Duration = timedelta(hours=24)
+    # Límite de solicitudes: tantas por correo y tantas por IP en una hora (las demás se ignoran sin decirlo).
+    password_reset_per_email_per_hour: int = 3
+    password_reset_per_ip_per_hour: int = 10
     # Primer administrador: se crea al arrancar si todavía no hay ninguna cuenta. Después se puede borrar del .env.
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""
