@@ -26,6 +26,31 @@ from .sources import LOOKS_LIKE_CURP, LOOKS_LIKE_DATE, LOOKS_LIKE_RFC, OFFICIAL_
 log = logging.getLogger(__name__)
 
 TICK_SECONDS = 60
+# Algunos servidores de gobierno (el de la UE en particular) contestan 500 o cortan la conexión de vez en cuando aunque
+# el archivo siga en su lugar: se reintenta tras estas pausas (segundos) antes de dar la descarga por fallida.
+RETRY_DELAYS = (5.0, 20.0)
+RETRY_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.RemoteProtocolError, httpx.ReadError)
+
+
+def is_transient(status: int) -> bool:
+    return status >= 500 or status == 429
+
+
+async def with_retries(send):
+    """Llama a send() y la repite si el servidor contesta un error pasajero (5xx, 429) o corta la conexión. Devuelve la
+    última respuesta (o deja salir el último error de conexión) para que quien llama decida qué hacer con ella."""
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            result = await send()
+        except RETRY_ERRORS:
+            if delay is None:
+                raise
+        else:
+            status = result[0] if isinstance(result, tuple) else result.status_code
+            if delay is None or not is_transient(status):
+                return result
+            log.info("Respuesta %s de la fuente; se reintenta en %.0f s", status, delay)
+        await asyncio.sleep(delay)
 BATCH = 2000
 
 
@@ -309,8 +334,8 @@ class WatchlistSync:
         headers = {k: v.format(worldbank_api_key=self._s.worldbank_api_key) for k, v in source.headers}
 
         async def get(address: str) -> bytes:
-            response = await self._http.get(address, headers=headers, follow_redirects=True,
-                                            timeout=self._s.download_timeout.total_seconds())
+            response = await with_retries(lambda: self._http.get(
+                address, headers=headers, follow_redirects=True, timeout=self._s.download_timeout.total_seconds()))
             response.raise_for_status()
             return response.content
 
