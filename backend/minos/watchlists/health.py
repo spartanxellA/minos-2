@@ -28,7 +28,7 @@ from ..config import WatchlistSettings
 from ..connectors.base import redact_secrets
 from ..notifications import Notifier, SourceNotice
 from .sources import OfficialSource
-from .sync import WatchlistSync
+from .sync import WatchlistSync, with_retries
 
 log = logging.getLogger(__name__)
 
@@ -182,6 +182,10 @@ class WatchlistHealth:
         return [redact_secrets(p) for p in problems]
 
     async def _get_head(self, url: str, headers: dict) -> tuple[int, str, bytes]:
+        # Un 500 suelto no significa que la lista se mudó (el servidor de la UE lo hace a ratos): se reintenta.
+        return await with_retries(lambda: self._get_head_once(url, headers))
+
+    async def _get_head_once(self, url: str, headers: dict) -> tuple[int, str, bytes]:
         async with self._http.stream("GET", url, headers=headers, follow_redirects=True,
                                      timeout=PROBE_TIMEOUT) as response:
             head = b""

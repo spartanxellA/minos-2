@@ -161,3 +161,61 @@ def test_sync_rejects_a_download_that_loses_most_records(database):
 
     row = run(scenario())
     assert row.entry_count == 12 and "trajo 2 registros y había 12" in row.last_error
+
+
+def test_a_passing_500_is_retried_and_not_reported(database, monkeypatch):
+    # El servidor de la UE contesta 500 a ratos aunque el archivo siga en su lugar: no es una lista mudada.
+    import minos.watchlists.sync as sync_module
+    monkeypatch.setattr(sync_module, "RETRY_DELAYS", (0.0, 0.0))
+    calls = {UN_URL: 0}
+
+    def handler(request: httpx.Request):
+        if str(request.url) == UN_URL:
+            calls[UN_URL] += 1
+            return httpx.Response(500 if calls[UN_URL] == 1 else 200, content=b"<CONSOLIDATED_LIST/>")
+        return httpx.Response(200, content=b"ok")
+
+    async def scenario():
+        await _seed(database)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            health, _, _ = _health(database, http)
+            [result] = await health.check_all(notify=False)
+        return result
+
+    assert run(scenario()).problems == [] and calls[UN_URL] == 2
+
+
+def test_a_500_that_persists_is_still_reported(database, monkeypatch):
+    import minos.watchlists.sync as sync_module
+    monkeypatch.setattr(sync_module, "RETRY_DELAYS", (0.0, 0.0))
+    routes = {UN_URL: (500, b"", {}), UN_INFO: (200, b"ok", {})}
+
+    async def scenario():
+        await _seed(database)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_responder(routes))) as http:
+            health, _, _ = _health(database, http)
+            [result] = await health.check_all(notify=False)
+        return result
+
+    [problem] = run(scenario()).problems
+    assert "responde 500" in problem
+
+
+def test_sync_retries_a_passing_500(database, monkeypatch):
+    import minos.watchlists.sync as sync_module
+    monkeypatch.setattr(sync_module, "RETRY_DELAYS", (0.0, 0.0))
+    calls = []
+
+    def handler(request: httpx.Request):
+        calls.append(request.url)
+        return httpx.Response(500) if len(calls) == 1 else httpx.Response(200, content=OFAC_XML)
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            sync = WatchlistSync(database, MemoryBus(), http, WatchlistSettings(sources=["ofac-sdn"]))
+            await sync.refresh(OFFICIAL_SOURCES["ofac-sdn"])
+        async with database.session() as s:
+            return await s.get(db.WatchlistSource, "ofac-sdn")
+
+    row = run(scenario())
+    assert row.last_error is None and row.entry_count == 2 and len(calls) == 2
