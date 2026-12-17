@@ -271,6 +271,9 @@ Cada objetivo (persona, empresa, institución o área de gobierno) se revisa con
   cargar todos juntos desde el servidor; se saltan los que minOS ya descarga de la fuente oficial (`--todas` los carga
   igual, `--revisar` solo muestra qué haría):
   `minos run --rm -v /root/listas:/listas migrate python -m minos.watchlists.load /listas`.
+- Para descargar ya una lista oficial sin esperar su turno (cada 24 h; OFAC cada 6 h):
+  `minos run --rm migrate python -m minos.watchlists.refresh eu-fsf` (sin nombres, todas). Si el servidor de la fuente
+  contesta 500 o corta la conexión, la descarga y la verificación diaria reintentan dos veces antes de dar error.
 - Dos formas de subir una lista propia: **lista completa** (una lista con el mismo nombre se reemplaza y quien no viene
   en el archivo sale) o **actualización** (`mode=update`: archivo solo con altas y cambios, en el mismo formato; agrega
   y actualiza sin borrar a nadie; quien deja el cargo llega con estatus 0 y pasa a "Inactivo").
